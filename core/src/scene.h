@@ -8,7 +8,7 @@ namespace sk {
 enum Prim { P_EMPTY=0,P_BOX,P_SPHERE,P_CYL,P_CONE,P_PLANE,P_TERRAIN,P_PYRAMID,P_MODEL,P_COUNT };
 extern const char* PRIM_NAME[P_COUNT];
 struct Block { int type=0; float a=1,b=1; std::string s; };   // no-compile behavior block (see behavior.cpp)
-struct Entity { int id=0,parent=-1; std::string name; int prim=P_BOX; Col color; Vec3 pos,rot,scale{1,1,1}; std::string script; std::string asset,anim="idle"; float animSpeed=1.f,animParam=0.f; std::string event,trigger; bool lookOn=false; bool rootMotion=false; float lookYaw=0,lookPitch=0; std::vector<Block> blocks; };
+struct Entity { int id=0,parent=-1; std::string name; int prim=P_BOX; Col color; Vec3 pos,rot,scale{1,1,1}; std::string script; std::string asset,anim="idle"; float animSpeed=1.f,animParam=0.f; std::string event,trigger; bool lookOn=false; bool rootMotion=false; std::string emotion; float emoK=1.f; float lookYaw=0,lookPitch=0; std::vector<Block> blocks; };
 class Scene {
 public:
   std::vector<Entity> ents; int nextId=1;

@@ -67,7 +67,7 @@ void App::mouthDrive(Model* m,const MouthKey& k,float* W,float tt,float dt,bool 
   float tgt[16]={0};float press=k.close;
   tgt[6]=std::min(1.f,k.jaw*1.05f)*(1.f-press);tgt[7]=k.round*(1.f-0.5f*k.wide);tgt[8]=k.wide*(1.f-press);tgt[9]=press;
   tgt[10]=std::min(1.f,k.teeth*0.5f+k.fv*0.6f);tgt[11]=k.fv*0.7f;tgt[12]=k.tongue;
-  tgt[2]=(std::fmod(tt+blinkOff,3.7f)>3.55f)?1.f:0.f;
+  tgt[2]=(m->morphIndex("eyeBlinkL")<0&&std::fmod(tt+blinkOff,3.7f)>3.55f)?1.f:0.f;
   float a=1.f-std::exp(-std::max(0.001f,std::min(0.05f,dt))*28.f);bool ch=false;
   for(int i=0;i<13&&i<(int)m->morphNames.size();i++){W[i]+=(tgt[i]-W[i])*(i==2?1.f:a);m->morphW[i]=W[i];if(std::fabs(W[i]-W[16+i])>0.004f)ch=true;}
   {float sx=std::sin(tt*1.3f+blinkOff)*0.5f+std::sin(tt*0.47f+blinkOff)*0.3f,sz=std::sin(tt*0.9f+1.f+blinkOff)*0.4f;sx+=(speaking?std::sin(tt*7.f)*0.25f*k.energy:0.f);m->sway[0]=sx*0.010f;m->sway[1]=-0.0015f*std::fabs(sx);m->sway[2]=sz*0.008f;}
@@ -82,7 +82,7 @@ void App::voiceMouthApply(Model* m){
 void App::mouthDriveV(Model* m,const MouthKey& k,float* w16,float dt){
   float tgt[16]={0};float press=k.close;
   tgt[6]=std::min(1.f,k.jaw*1.05f)*(1.f-press);tgt[7]=k.round*(1.f-0.5f*k.wide);tgt[8]=k.wide*(1.f-press);tgt[9]=press;
-  tgt[10]=std::min(1.f,k.teeth*0.5f+k.fv*0.6f);tgt[11]=k.fv*0.7f;tgt[12]=k.tongue;tgt[2]=(std::fmod(t_,3.7f)>3.55f)?1.f:0.f;
+  tgt[10]=std::min(1.f,k.teeth*0.5f+k.fv*0.6f);tgt[11]=k.fv*0.7f;tgt[12]=k.tongue;tgt[2]=(m->morphIndex("eyeBlinkL")<0&&std::fmod(t_,3.7f)>3.55f)?1.f:0.f;
   float a=1.f-std::exp(-dt*28.f);for(int i=0;i<13&&i<(int)m->morphNames.size();i++){w16[i]+=(tgt[i]-w16[i])*(i==2?1.f:a);m->morphW[i]=w16[i];}
   {float sx=std::sin(t_*1.3f)*0.5f+std::sin(t_*0.47f)*0.3f,sz=std::sin(t_*0.9f+1.f)*0.4f;sx+=(vcPlaying_?std::sin(t_*7.f)*0.25f*k.energy:0.f);m->sway[0]=sx*0.010f;m->sway[1]=-0.0015f*std::fabs(sx);m->sway[2]=sz*0.008f;}
   m->applyMorphs(*r_);

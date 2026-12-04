@@ -23,6 +23,7 @@ struct BlendPoint { float v=0; std::string clip; };
 struct BlendTree { std::string name; std::vector<BlendPoint> pts; };   // 1-D blend tree: clips placed along a parameter (speed); neighbours are mixed at the same normalised phase (foot-synced)
 struct AddLayer { std::string clip; float t=0,speed=1,weight=1,fadeIn=0.10f,fadeOut=0.25f,age=0; bool loop=false; int mask=-1; };   // additive layer: (clip - its first frame) added on top of the base pose, optionally limited to one bone subtree
 struct RagState;
+struct FaceState;
 struct Fx { bool gait=true,breath=true,secondary=true,foot=true; };
 struct Model {
   float sway[3]={0,0,0};   // hair sway (model space), applied in the vertex shader to kind-16 meshes
@@ -57,6 +58,7 @@ struct ModelInst {
   void play(const std::string& name,float fade=0.2f);
   // ---- motion extras: blend trees, additive layers, root motion, ragdoll
   int treeI=-1; float treePh=0,snapK=1; std::vector<TRS> snap,lastPose; std::vector<AddLayer> layers; bool rootMotion=false; Vec3 rmAcc; std::shared_ptr<RagState> rag;
+  std::shared_ptr<FaceState> face; void setEmotion(const std::string& name,float k=1.f); bool faceUpdate(float dt); bool hasFaceRig() const;
   void playTree(const std::string& name); void playAny(const std::string& name);                       // playAny: blend tree if one has that name, else a clip
   void addLayer(const std::string& clip,float weight=1.f,const std::string& maskRole="",float fadeIn=0.10f,float fadeOut=0.25f,bool loop=false);
   void clearLayers(); Vec3 takeRootMotion();                                                              // metres in model-forward space, since last call

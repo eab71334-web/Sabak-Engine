@@ -293,9 +293,41 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
     // lip-sync visemes (indices 6..11): driven live by the voice mouth track
     {"vOpen",{{"mouth-open",1.f}}},{"vPucker",{{"mouth-pursing",1.f},{"mouth-protusion",0.55f}}},{"vWide",{{"mouth-corner-puller",0.55f},{"mouth-retraction",0.7f}}},
     {"vPress",{{"mouth-compression",1.f}}},{"vUpTeeth",{{"mouth-upward-retraction",1.f}}},{"vLowLip",{{"mouth-depression-retraction",1.f}}},{"vTongue",{}},{"vSwayX",{}},{"vSwayZ",{}}};
+  // ---- face rig v2: ARKit-style blendshapes built from the MakeHuman FACS units (left/right split by a smooth mask on the original x)
+  struct FUnit{const char* t;float w;int side;bool x;};   // side 0 both, 1 = character L, 2 = character R ; x=true -> "x/" expression unit
+  struct FMix{const char* name;std::vector<FUnit> u;};
+  std::vector<FMix> fm={
+   {"eyeBlinkL",{{"eye-left-closure",1.f,0,true}}},{"eyeBlinkR",{{"eye-right-closure",1.f,0,true}}},
+   {"eyeWideL",{{"eye-left-opened-up",1.f,0,true}}},{"eyeWideR",{{"eye-right-opened-up",1.f,0,true}}},
+   {"eyeSquintL",{{"eye-left-slit",1.f,0,true}}},{"eyeSquintR",{{"eye-right-slit",1.f,0,true}}},
+   {"browDownL",{{"eyebrows-left-down",1.f,0,true}}},{"browDownR",{{"eyebrows-right-down",1.f,0,true}}},
+   {"browInnerUp",{{"eyebrows-left-inner-up",1.f,0,true},{"eyebrows-right-inner-up",1.f,0,true}}},
+   {"browOuterUpL",{{"eyebrows-left-extern-up",1.f,0,true}}},{"browOuterUpR",{{"eyebrows-right-extern-up",1.f,0,true}}},
+   {"jawOpen",{{"mouth-open",1.f,0,true}}},{"jawForward",{{"mouth-protusion",0.35f,0,true},{"chin/chin-prominent-incr",0.6f,0,false}}},
+   {"mouthSmileL",{{"mouth-corner-puller",1.f,1,true},{"mouth-elevation",0.25f,1,true}}},{"mouthSmileR",{{"mouth-corner-puller",1.f,2,true},{"mouth-elevation",0.25f,2,true}}},
+   {"mouthFrownL",{{"mouth-depression",1.f,1,true}}},{"mouthFrownR",{{"mouth-depression",1.f,2,true}}},
+   {"mouthPucker",{{"mouth-pursing",1.f,0,true}}},{"mouthFunnel",{{"mouth-protusion",0.8f,0,true},{"mouth-pursing",0.4f,0,true},{"mouth-open",0.3f,0,true}}},
+   {"mouthClose",{{"mouth-compression",0.5f,0,true}}},
+   {"mouthPressL",{{"mouth-compression",1.f,1,true}}},{"mouthPressR",{{"mouth-compression",1.f,2,true}}},
+   {"mouthStretchL",{{"mouth-retraction",1.f,1,true}}},{"mouthStretchR",{{"mouth-retraction",1.f,2,true}}},
+   {"mouthUpperUpL",{{"mouth-upward-retraction",1.f,1,true}}},{"mouthUpperUpR",{{"mouth-upward-retraction",1.f,2,true}}},
+   {"mouthLowerDownL",{{"mouth-depression-retraction",1.f,1,true}}},{"mouthLowerDownR",{{"mouth-depression-retraction",1.f,2,true}}},
+   {"noseSneerL",{{"nose-left-elevation",1.f,0,true},{"mouth-upward-retraction",0.3f,1,true}}},{"noseSneerR",{{"nose-right-elevation",1.f,0,true},{"mouth-upward-retraction",0.3f,2,true}}},
+   {"noseDilateL",{{"nose-left-dilatation",1.f,0,true}}},{"noseDilateR",{{"nose-right-dilatation",1.f,0,true}}},
+   {"cheekSquintL",{{"eye-left-slit",0.35f,0,true},{"mouth-elevation",0.35f,1,true}}},{"cheekSquintR",{{"eye-right-slit",0.35f,0,true},{"mouth-elevation",0.35f,2,true}}},
+   {"cheekPuff",{{"cheek/l-cheek-volume-incr",1.f,0,false},{"cheek/r-cheek-volume-incr",1.f,0,false},{"mouth-compression",0.2f,0,true}}},
+   {"neckTense",{{"neck-platysma",1.f,0,true}}}};
+  size_t fmBase=mixes.size();for(auto& f:fm)mixes.push_back({f.name,{}});
   ModelPrim& bp=out.prims[0];bp.md.assign(mixes.size(),std::vector<float>(bp.cv.size()*3,0.f));out.morphNames.clear();
   for(size_t k=0;k<mixes.size();k++){out.morphNames.push_back(mixes[k].name);std::vector<float> dl(d.nV*3,0.f);for(auto& u:mixes[k].u)applyT(d,dl,std::string("x/")+u.first,u.second);
     for(size_t i=0;i<bp.cv.size();i++){uint32_t o=d.oOrig[i];for(int c=0;c<3;c++){float val=dl[o*3+c]*0.1f;if(flip&&c==0)val=-val;bp.md[k][i*3+c]=val;}}}
+  {float sL=1.f,W=0.05f;auto itE=d.T.find("x/eye-left-closure");
+   if(itE!=d.T.end()){double sx=0;for(size_t e=0;e<itE->second.i.size();e++)sx+=d.base[itE->second.i[e]*3];sL=sx<0?-1.f:1.f;}
+   auto itM=d.T.find("x/mouth-corner-puller");if(itM!=d.T.end()){float mx=0;for(size_t e=0;e<itM->second.i.size();e++)mx=std::max(mx,std::fabs(d.base[itM->second.i[e]*3]));W=std::max(0.02f,mx*0.18f);}
+   for(size_t k=0;k<fm.size();k++){std::vector<float>& md=bp.md[fmBase+k];
+     for(auto& u:fm[k].u){std::vector<float> dl(d.nV*3,0.f);applyT(d,dl,u.x?std::string("x/")+u.t:std::string(u.t),u.w);
+       for(size_t i=0;i<bp.cv.size();i++){uint32_t o=d.oOrig[i];float m=1.f;if(u.side){float t=std::min(1.f,std::max(0.f,0.5f+0.5f*(d.base[o*3]*sL)/W));t=t*t*(3-2*t);m=u.side==1?t:1.f-t;}
+         for(int c=0;c<3;c++){float val=dl[o*3+c]*0.1f*m;if(flip&&c==0)val=-val;md[i*3+c]+=val;}}}}}
   // mouth-interior prims (after the body morphs so prim 0 stays the body)
   if(haveMouth){
     auto addExtra=[&](Mb& m,Vec3 col,int kind,std::vector<std::pair<int,Vec3>> mv){if(m.idx.empty())return;ModelMat mm;mm.tex=wt;mm.kind=kind;mm.col[0]=col.x;mm.col[1]=col.y;mm.col[2]=col.z;mm.col[3]=1;int mi=(int)out.mats.size();out.mats.push_back(mm);
