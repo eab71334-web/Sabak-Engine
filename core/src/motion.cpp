@@ -148,6 +148,7 @@ static void ragApply(const Model& M,RagState& R,std::vector<TRS>& p,float dt){
   if(R.pHips>=0){int hn=R.node[R.pHips];int pa=M.parent[hn];Vec3 tn=pa>=0?xformInv(W0[pa],R.x[R.pHips]):R.x[R.pHips];p[hn].t=p[hn].t+(tn-p[hn].t)*R.blend;}}
 
 // ------------------------------------------------------------------ the pose stage between sampling and the old post() effects
+float g_dbgWristTwist=0;
 void ModelInst::postBase(std::vector<TRS>& p){
   if(!m||p.empty())return;const Model& M=*m;
   if(snapK<1&&snap.size()==p.size()){float k=snapK*snapK*(3-2*snapK);for(size_t i=0;i<p.size();i++){TRS& o=p[i];const TRS& s=snap[i];o.t=s.t+(o.t-s.t)*k;o.s=s.s+(o.s-s.s)*k;float r[4];nl(s.r,o.r,k,r);for(int j=0;j<4;j++)o.r[j]=r[j];}}
@@ -158,5 +159,11 @@ void ModelInst::postBase(std::vector<TRS>& p){
       float ri[4],dq[4],id[4]={0,0,0,1},sc[4],o[4];qi(r[i].r,ri);qm(ri,c[i].r,dq);qn(dq);nl(id,dq,w,sc);qm(p[i].r,sc,o);qn(o);for(int j=0;j<4;j++)p[i].r[j]=o[j];
       p[i].t=p[i].t+(c[i].t-r[i].t)*w;}}
   if(rag){if(!rag->inited)ragInit(M,*rag,p);if(rag->base.size()==p.size()){ragStep(*rag,lastDt);ragApply(M,*rag,p,lastDt);}}
+  // forearm twist bones: take half of the wrist roll about the forearm axis so the skin twists smoothly (no candy-wrapper)
+  if(!twInit){twInit=true;twIdx.clear();for(size_t i=0;i<M.nodeName.size();i++)if(M.nodeName[i].rfind("twist_fore",0)==0){int pi=M.parent[i];int wr=-1;for(size_t c=0;c<M.nodeName.size();c++)if(M.parent[c]==pi&&M.boneRole((int)c).rfind("hand",0)==0)wr=(int)c;if(wr>=0){twIdx.push_back((int)i);twIdx.push_back(wr);}}}
+  for(size_t k=0;k+1<twIdx.size();k+=2){int ti=twIdx[k],wr=twIdx[k+1];if(ti>=(int)p.size()||wr>=(int)p.size())continue;
+    if(g_dbgWristTwist!=0){float h=g_dbgWristTwist*0.5f,ax[3]={p[wr].t.x,p[wr].t.y,p[wr].t.z};float l=std::sqrt(ax[0]*ax[0]+ax[1]*ax[1]+ax[2]*ax[2]);if(l>1e-6f){float sn=std::sin(h)/l;float tq[4]={ax[0]*sn,ax[1]*sn,ax[2]*sn,std::cos(h)},o[4];qm(p[wr].r,tq,o);qn(o);for(int j=0;j<4;j++)p[wr].r[j]=o[j];}}
+    float q[4]={p[wr].r[0],p[wr].r[1],p[wr].r[2],p[wr].r[3]};if(q[3]<0)for(float& x:q)x=-x;float ax[3]={p[wr].t.x,p[wr].t.y,p[wr].t.z};float l=std::sqrt(ax[0]*ax[0]+ax[1]*ax[1]+ax[2]*ax[2]);if(l<1e-6f)continue;for(float& x:ax)x/=l;
+    float pr=q[0]*ax[0]+q[1]*ax[1]+q[2]*ax[2];float tw[4]={ax[0]*pr,ax[1]*pr,ax[2]*pr,q[3]};qn(tw);float id[4]={0,0,0,1},h[4];nl(id,tw,0.5f,h);for(int j=0;j<4;j++)p[ti].r[j]=h[j];}
   lastPose=p;}
 }  // namespace sk

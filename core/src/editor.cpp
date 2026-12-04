@@ -280,6 +280,7 @@ void App::dbgMotion(int op,float a,float b){
   if(op==0){if(!e){if(scr_!=EDITOR)go(EDITOR);auto& n=scene_.add(P_MODEL,"MT");n.asset="gen:teacher";n.pos={0,0,0};n.anim=a>0?"Move":"idle";e=&n;}render();}
   if(op==7){static const char* EM[]={"neutral","happy","fakesmile","sad","fear","anger","surprise","disgust","contempt","pain","terrified"};Model* tm=modelFor("gen:teacher");if(!tm)return;ModelInst tmp;tmp.m=tm;tmp.setEmotion(EM[(int)a%11],1.f);for(int i=0;i<90;i++)tmp.faceUpdate(1/60.f);
     int bi=tm->morphIndex("eyeBlinkL");for(int k:{bi,bi+1})tm->morphW[k]=0;tm->applyMorphs(*r_);std::printf("{\"emotion\":\"%s\",\"morphs\":%d}\n",EM[(int)a%11],(int)tm->morphNames.size());go(VOICE);vcMode_=0;update(0.016f);render();return;}
+  if(op==8){if(Model* tm=modelFor("gen:teacher")){std::printf("{\"nodes\":%d,\"last\":\"%s\"}\n",(int)tm->nodeName.size(),tm->nodeName.back().c_str());for(auto& kv:minst_)std::printf("{\"inst\":%d,\"tw\":%d,\"init\":%d}\n",(int)kv.first.second,(int)kv.second.twIdx.size(),(int)kv.second.twInit);}dbgFace_=a>0;dbgTwist_=b;dbgFE_={0.9f,1.3f,1.6f};dbgFT_={0.35f,1.15f,0.f};dbgFF_=0.8f;dbgAnim_="idle";go(VOICE);vcMode_=0;return;}
   if(op==6){for(int i=0;i<(int)a;i++){update(1/60.f);render();}return;}
   if(!e)return;ModelInst* mi=nullptr;for(auto& kv:minst_)if(kv.first.first==&scene_&&kv.first.second==e->id)mi=&kv.second;
   if(!mi||!mi->m){std::puts("{\"mt\":\"no instance\"}");return;}const Model& M=*mi->m;

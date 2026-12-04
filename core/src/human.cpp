@@ -282,6 +282,15 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
   std::vector<unsigned char> white{255,255,255,255};unsigned wt=r.createTexture(white.data(),1,1);
   struct Part{Mb* m;unsigned col;};unsigned skin=cd.col[0];
   auto darker=[&](unsigned c,float k){return ((unsigned)(((c>>16)&255)*k)<<16)|((unsigned)(((c>>8)&255)*k)<<8)|(unsigned)((c&255)*k);};
+  // forearm twist bones (appended after the MakeHuman bones): vertices along the lower arm hand part of their weight to a mid-forearm bone that follows half the wrist roll
+  for(int sd=0;sd<2;sd++){const char* en=sd?"lowerarm01.R":"lowerarm01.L";const char* wn=sd?"wrist.R":"wrist.L";int el=-1,wr=-1;for(size_t i=0;i<nb;i++){if(d.bones[i].name==en)el=(int)i;if(d.bones[i].name==wn)wr=(int)i;}
+    if(el<0||wr<0)continue;int ti=(int)out.nodeName.size();Vec3 E=hp[el],Wr=hp[wr],Mid=(E+Wr)*0.5f;
+    out.nodeName.push_back(sd?"twist_fore.R":"twist_fore.L");out.parent.push_back(el);TRS tr;tr.t={Mid.x-E.x,Mid.y-E.y,Mid.z-E.z};out.rest.push_back(tr);out.joints.push_back(ti);out.ibm.push_back(Mat4::translate({-Mid.x,-Mid.y,-Mid.z}));
+    Vec3 ax=Wr-E;float al=std::sqrt(ax.x*ax.x+ax.y*ax.y+ax.z*ax.z);if(al<1e-6f)continue;ax=ax*(1/al);
+    for(Mb* mb:{&body,&shirt})for(auto& v:mb->v){int slot=-1;for(int k=0;k<4;k++)if(v.j[k]==el&&v.w[k]>0.f)slot=k;if(slot<0)continue;
+      float tt=((v.p[0]-E.x)*ax.x+(v.p[1]-E.y)*ax.y+(v.p[2]-E.z)*ax.z)/al;float sh=std::min(1.f,std::max(0.f,(tt-0.15f)/0.55f));sh=sh*sh*(3-2*sh);if(sh<=0.01f)continue;
+      int fr=-1;for(int k=0;k<4;k++)if(v.w[k]<=0.f||k==slot&&false){fr=k;break;}
+      if(fr>=0){float w=v.w[slot];v.w[slot]=w*(1-sh);v.j[fr]=(unsigned char)ti;v.w[fr]=w*sh;}else if(sh>0.5f){v.j[slot]=(unsigned char)ti;}}}
   Part parts[8]={{&body,skin},{&shirt,cd.col[2]},{&pants,cd.col[3]},{&shoes,cd.col[4]},{&hair,darker(cd.col[1],0.45f)},{&brow,cd.col[1]},{&eyeW,0xf2f2ee},{&iris,0x4a2f1c}};
   for(int i=0;i<8;i++){Mb& m=*parts[i].m;if(m.idx.empty())continue;if(i>0&&i<6&&i!=0)normals(m);ModelMat mm;mm.tex=wt;mm.kind=(i==0?1:i<=3?2:i<=5?3:4);unsigned c=parts[i].col;mm.col[0]=((c>>16)&255)/255.f;mm.col[1]=((c>>8)&255)/255.f;mm.col[2]=(c&255)/255.f;mm.col[3]=1;int mi=(int)out.mats.size();out.mats.push_back(mm);
     ModelPrim mp;mp.mesh=r.uploadSkin(m.v,m.idx);mp.mat=mi;mp.cv=m.v;mp.ci=m.idx;out.prims.push_back(std::move(mp));}

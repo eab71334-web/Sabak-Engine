@@ -58,7 +58,7 @@ struct ModelInst {
   void play(const std::string& name,float fade=0.2f);
   // ---- motion extras: blend trees, additive layers, root motion, ragdoll
   int treeI=-1; float treePh=0,snapK=1; std::vector<TRS> snap,lastPose; std::vector<AddLayer> layers; bool rootMotion=false; Vec3 rmAcc; std::shared_ptr<RagState> rag;
-  std::shared_ptr<FaceState> face; void setEmotion(const std::string& name,float k=1.f); bool faceUpdate(float dt); bool hasFaceRig() const;
+  std::vector<int> twIdx; bool twInit=false; float dbgWristTwist=0; std::shared_ptr<FaceState> face; void setEmotion(const std::string& name,float k=1.f); bool faceUpdate(float dt); bool hasFaceRig() const;
   void playTree(const std::string& name); void playAny(const std::string& name);                       // playAny: blend tree if one has that name, else a clip
   void addLayer(const std::string& clip,float weight=1.f,const std::string& maskRole="",float fadeIn=0.10f,float fadeOut=0.25f,bool loop=false);
   void clearLayers(); Vec3 takeRootMotion();                                                              // metres in model-forward space, since last call

@@ -17,9 +17,26 @@ layout(location=2) in vec3 aCol;
 #endif
 uniform mat4 uModel,uVP,uLightVP; uniform vec3 uTint; uniform vec4 uSway;
 out vec3 vW; out vec3 vN; out vec3 vC; out vec4 vL; out vec2 vUV; out vec3 vVC;
+#ifdef SKIN
+vec4 qm(vec4 a,vec4 b){return vec4(a.w*b.xyz+b.w*a.xyz+cross(a.xyz,b.xyz),a.w*b.w-dot(a.xyz,b.xyz));}
+vec4 m2q(mat4 M){float tr=M[0][0]+M[1][1]+M[2][2];vec4 q;
+ if(tr>0.0){float s=sqrt(tr+1.0)*2.0;q=vec4((M[1][2]-M[2][1])/s,(M[2][0]-M[0][2])/s,(M[0][1]-M[1][0])/s,0.25*s);}
+ else if(M[0][0]>M[1][1]&&M[0][0]>M[2][2]){float s=sqrt(1.0+M[0][0]-M[1][1]-M[2][2])*2.0;q=vec4(0.25*s,(M[1][0]+M[0][1])/s,(M[2][0]+M[0][2])/s,(M[1][2]-M[2][1])/s);}
+ else if(M[1][1]>M[2][2]){float s=sqrt(1.0+M[1][1]-M[0][0]-M[2][2])*2.0;q=vec4((M[1][0]+M[0][1])/s,0.25*s,(M[2][1]+M[1][2])/s,(M[2][0]-M[0][2])/s);}
+ else{float s=sqrt(1.0+M[2][2]-M[0][0]-M[1][1])*2.0;q=vec4((M[2][0]+M[0][2])/s,(M[2][1]+M[1][2])/s,0.25*s,(M[0][1]-M[1][0])/s);}
+ return q;}
+// dual-quaternion skinning (no candy-wrapper twisting); falls back to linear blend when a joint has scale
+bool dqs(vec3 p,vec3 n,out vec3 op,out vec3 on){
+ uint J[4]=uint[4](aJ.x,aJ.y,aJ.z,aJ.w);float Wt[4]=float[4](aW.x,aW.y,aW.z,aW.w);vec4 R=vec4(0.0),D=vec4(0.0),r0=vec4(0.0);
+ for(int i=0;i<4;i++){if(Wt[i]<=0.0)continue;mat4 M=uJ[J[i]];if(abs(length(M[0].xyz)-1.0)>0.04||abs(length(M[1].xyz)-1.0)>0.04)return false;
+  vec4 q=normalize(m2q(M));vec4 d=0.5*qm(vec4(M[3].xyz,0.0),q);if(i==0||dot(q,r0)>=0.0){if(r0==vec4(0.0))r0=q;}else{q=-q;d=-d;}
+  R+=Wt[i]*q;D+=Wt[i]*d;}
+ float l=length(R);if(l<1e-5)return false;R/=l;D/=l;vec3 t=2.0*(D.w*(-R.xyz)+R.w*D.xyz+cross(D.xyz,-R.xyz));
+ op=p+2.0*cross(R.xyz,cross(R.xyz,p)+R.w*p)+t;on=n+2.0*cross(R.xyz,cross(R.xyz,n)+R.w*n);return true;}
+#endif
 void main(){
 #ifdef SKIN
-  mat4 sm=uJ[aJ.x]*aW.x+uJ[aJ.y]*aW.y+uJ[aJ.z]*aW.z+uJ[aJ.w]*aW.w; vec4 lp=sm*vec4(aPos,1.0); lp.xyz+=uSway.xyz*uSway.w*pow(aUV.y,1.5); vec3 ln=mat3(sm)*aNrm; vC=uTint; vVC=aVC.rgb; vUV=aUV;
+  mat4 sm=uJ[aJ.x]*aW.x+uJ[aJ.y]*aW.y+uJ[aJ.z]*aW.z+uJ[aJ.w]*aW.w; vec4 lp=sm*vec4(aPos,1.0); vec3 ln=mat3(sm)*aNrm; {vec3 dp,dn; if(dqs(aPos,aNrm,dp,dn)){lp.xyz=mix(lp.xyz,dp,0.85); ln=normalize(mix(ln,dn,0.85));}} lp.xyz+=uSway.xyz*uSway.w*pow(aUV.y,1.5); vC=uTint; vVC=aVC.rgb; vUV=aUV;
 #else
   vec4 lp=vec4(aPos,1.0); vec3 ln=aNrm; vC=pow(aCol*uTint,vec3(2.2)); vUV=vec2(0.0); vVC=vec3(1.0);
 #endif
@@ -97,9 +114,26 @@ layout(location=0) in vec3 aPos;
 layout(location=2) in vec2 aUV; layout(location=3) in uvec4 aJ; layout(location=4) in vec4 aW; uniform mat4 uJ[80]; out vec2 vUV;
 #endif
 uniform mat4 uModel,uLightVP; uniform vec4 uSway;
+#ifdef SKIN
+vec4 qm(vec4 a,vec4 b){return vec4(a.w*b.xyz+b.w*a.xyz+cross(a.xyz,b.xyz),a.w*b.w-dot(a.xyz,b.xyz));}
+vec4 m2q(mat4 M){float tr=M[0][0]+M[1][1]+M[2][2];vec4 q;
+ if(tr>0.0){float s=sqrt(tr+1.0)*2.0;q=vec4((M[1][2]-M[2][1])/s,(M[2][0]-M[0][2])/s,(M[0][1]-M[1][0])/s,0.25*s);}
+ else if(M[0][0]>M[1][1]&&M[0][0]>M[2][2]){float s=sqrt(1.0+M[0][0]-M[1][1]-M[2][2])*2.0;q=vec4(0.25*s,(M[1][0]+M[0][1])/s,(M[2][0]+M[0][2])/s,(M[1][2]-M[2][1])/s);}
+ else if(M[1][1]>M[2][2]){float s=sqrt(1.0+M[1][1]-M[0][0]-M[2][2])*2.0;q=vec4((M[1][0]+M[0][1])/s,0.25*s,(M[2][1]+M[1][2])/s,(M[2][0]-M[0][2])/s);}
+ else{float s=sqrt(1.0+M[2][2]-M[0][0]-M[1][1])*2.0;q=vec4((M[2][0]+M[0][2])/s,(M[2][1]+M[1][2])/s,0.25*s,(M[0][1]-M[1][0])/s);}
+ return q;}
+// dual-quaternion skinning (no candy-wrapper twisting); falls back to linear blend when a joint has scale
+bool dqs(vec3 p,vec3 n,out vec3 op,out vec3 on){
+ uint J[4]=uint[4](aJ.x,aJ.y,aJ.z,aJ.w);float Wt[4]=float[4](aW.x,aW.y,aW.z,aW.w);vec4 R=vec4(0.0),D=vec4(0.0),r0=vec4(0.0);
+ for(int i=0;i<4;i++){if(Wt[i]<=0.0)continue;mat4 M=uJ[J[i]];if(abs(length(M[0].xyz)-1.0)>0.04||abs(length(M[1].xyz)-1.0)>0.04)return false;
+  vec4 q=normalize(m2q(M));vec4 d=0.5*qm(vec4(M[3].xyz,0.0),q);if(i==0||dot(q,r0)>=0.0){if(r0==vec4(0.0))r0=q;}else{q=-q;d=-d;}
+  R+=Wt[i]*q;D+=Wt[i]*d;}
+ float l=length(R);if(l<1e-5)return false;R/=l;D/=l;vec3 t=2.0*(D.w*(-R.xyz)+R.w*D.xyz+cross(D.xyz,-R.xyz));
+ op=p+2.0*cross(R.xyz,cross(R.xyz,p)+R.w*p)+t;on=n+2.0*cross(R.xyz,cross(R.xyz,n)+R.w*n);return true;}
+#endif
 void main(){
 #ifdef SKIN
-  mat4 sm=uJ[aJ.x]*aW.x+uJ[aJ.y]*aW.y+uJ[aJ.z]*aW.z+uJ[aJ.w]*aW.w; vUV=aUV; vec4 sp=sm*vec4(aPos,1.0); sp.xyz+=uSway.xyz*uSway.w*pow(aUV.y,1.5); gl_Position=uLightVP*uModel*sp;
+  mat4 sm=uJ[aJ.x]*aW.x+uJ[aJ.y]*aW.y+uJ[aJ.z]*aW.z+uJ[aJ.w]*aW.w; vUV=aUV; vec4 sp=sm*vec4(aPos,1.0); {vec3 dp,dn; if(dqs(aPos,vec3(0.0,1.0,0.0),dp,dn))sp.xyz=mix(sp.xyz,dp,0.85);} sp.xyz+=uSway.xyz*uSway.w*pow(aUV.y,1.5); gl_Position=uLightVP*uModel*sp;
 #else
   gl_Position=uLightVP*uModel*vec4(aPos,1.0);
 #endif
