@@ -62,12 +62,30 @@ void main(){ vec3 albedo=vC;
 #ifdef SKIN
   if(uKind>0){ vec3 T=normalize(cross(N,vec3(0.0,1.0,0.001))); vec3 B=cross(N,T);
     if(uKind==1){ float a=(vn(vUV*1100.0)-0.5), b=(vn(vUV*1100.0+7.3)-0.5), c=vn(vUV*2600.0)-0.5; N=normalize(N+(T*(a+c*0.6)+B*(b+c*0.6))*0.16*lod);
-      albedo*=0.92+0.16*vn(vUV*70.0); albedo=mix(albedo,albedo*vec3(1.10,0.84,0.80),vn(vUV*14.0)*0.45); sssK=1.0; specK=0.10; specP=26.0; }
+      albedo*=0.92+0.16*vn(vUV*70.0); albedo=mix(albedo,albedo*vec3(1.10,0.84,0.80),vn(vUV*14.0)*0.45); sssK=1.0; specK=0.10; specP=26.0;
+      { float stub=vVC.r, sock=vVC.g, red=vVC.b;
+        // eye sockets: cool, slightly purple-brown shading; redness: blood-rich ears / nose / lips / flush
+        albedo*=mix(vec3(1.0),vec3(0.60,0.52,0.58),sock*0.85);
+        albedo=mix(albedo,albedo*vec3(1.30,0.56,0.50),clamp(red,0.0,1.0)*0.75); sssK+=red*2.2;
+        // stubble: fine dark follicles + a soft shadow under the skin
+        float fol=smoothstep(0.52,0.78,vn(vUV*vec2(1500.0,1500.0))); float fol2=smoothstep(0.55,0.80,vn(vUV*1900.0+3.7));
+        albedo=mix(albedo,albedo*vec3(0.30,0.27,0.26),stub*(0.22+0.55*max(fol,fol2))); specK*=1.0-0.5*stub; }
+      }
     else if(uKind==2){ float wv=sin(vUV.x*2800.0)*sin(vUV.y*2800.0)*0.5+0.5; float f1=vn(vUV*38.0)*vn(vUV*21.0+7.0); float f2=vn(vUV*38.0+0.7)*vn(vUV*21.0+3.0); N=normalize(N+(T*(f1-0.25)+B*(f2-0.25))*0.9);
       albedo*=0.86+0.14*mix(1.0,wv,lod); albedo*=0.78+0.40*vn(vUV*38.0); specK=0.04; specP=12.0; sheen=0.55; }
     else if(uKind==3){ float st=vn(vec2(vUV.x*900.0,vUV.y*40.0)); albedo*=mix(1.0,0.45+1.1*st,lod); specK=0.22; specP=40.0; sheen=0.15; }
-    else if(uKind==4){ specK=1.2; specP=200.0; }
+    else if(uKind==4){ specK=1.2; specP=200.0;
+      if(dot(albedo,vec3(0.3333))<0.55){   // iris (darker than the sclera on the same sphere UVs): radial fibres, limbal ring, pupil
+        vec2 q=vec2((vUV.x-0.25)*6.2832,(vUV.y-0.5)*3.1416); float r=length(q); float an=atan(q.y,q.x);
+        float fib=0.78+0.44*vn(vec2(an*7.0,r*4.0)); float fib2=0.85+0.30*vn(vec2(an*19.0+3.0,r*9.0));
+        vec3 inner=albedo*vec3(1.45,1.28,0.75); vec3 ir=mix(inner,albedo*0.78,smoothstep(0.30,0.70,r))*fib*fib2;
+        float limb=smoothstep(0.62,0.95,r); ir*=1.0-0.80*limb; float pup=smoothstep(0.20,0.27,r); albedo=ir*pup+vec3(0.004)*(1.0-pup); specK=1.6; specP=140.0; } else { albedo*=vec3(1.05,1.0,0.92); envK=0.0; sssK=0.6; } }
     else if(uKind==5){ specK=1.6; specP=140.0; envK=0.05; envT=0.0; albedo*=0.975+0.025*vn(vUV*300.0); }
+    else if(uKind==15){ specK=1.6; specP=140.0; envK=0.05; envT=0.0; albedo*=0.975+0.025*vn(vUV*300.0);
+      vec2 q=vec2((vUV.x-0.25)*6.2832,(vUV.y-0.5)*3.1416); float r=length(q); float an=atan(q.y,q.x);
+      float fib=0.78+0.44*vn(vec2(an*7.0,r*4.0)); float fib2=0.85+0.30*vn(vec2(an*19.0+3.0,r*9.0));
+      vec3 inner=albedo*vec3(1.45,1.28,0.75); vec3 ir=mix(inner,albedo*0.78,smoothstep(0.36,0.80,r))*fib*fib2;
+      float limb=smoothstep(0.72,1.02,r); ir*=1.0-0.80*limb; float pup=smoothstep(0.26,0.33,r); albedo=ir*pup+vec3(0.004)*(1.0-pup); }
     else if(uKind==6){ albedo*=0.05; specK=2.2; specP=260.0; envK=0.07; envT=0.0; }
     else if(uKind==7){ specK=1.4; specP=90.0; envK=0.80; envT=1.0; }
     else if(uKind==8){ float fr=vn(vec2(vUV.x*700.0,vUV.y*700.0)); float fr2=vn(vUV*90.0); albedo*=0.80+0.28*fr+0.12*fr2; N=normalize(N+(T*(fr-0.5)+B*(vn(vUV*700.0+9.0)-0.5))*0.22*lod); specK=0.22; specP=22.0; sheen=0.9; }
@@ -87,6 +105,10 @@ void main(){ vec3 albedo=vC;
   vec3 amb=mix(vec3(0.30,0.25,0.19),vec3(0.36,0.47,0.66),N.y*0.5+0.5);
   float ao=1.0; 
   vec3 H=normalize(L+V); float spec=pow(max(dot(N,H),0.0),specP)*specK*ndl*sh;
+#ifdef SKIN
+  if(uKind==1)spec+=pow(max(dot(N,H),0.0),95.0)*0.055*ndl*sh;
+#endif
+ 
   float fres=pow(1.0-max(dot(N,V),0.0),3.0);
   float rim=fres*0.10; vec3 col=albedo*(amb*ao+vec3(1.45,1.22,0.96)*ndl*sh)+spec+vec3(0.55,0.68,0.9)*rim*(N.y*0.5+0.5);
   float wrapT=clamp((dot(N,L)+0.5)/1.5,0.0,1.0); col+=albedo*vec3(0.95,0.28,0.16)*sssK*max(wrapT-ndl,0.0)*0.9*sh+albedo*vec3(0.9,0.3,0.2)*sssK*fres*0.12;

@@ -4,6 +4,8 @@
 #include <fstream>
 #include <algorithm>
 #include <map>
+#include <set>
+#include <array>
 #include "model.h"
 namespace sk {
 const HumanSlider kHumanSliders[24]={
@@ -35,6 +37,46 @@ void applySlider(const HData& d,std::vector<float>& pos,const HumanSlider& s,flo
   for(int sd=0;sd<(s.sym?2:1);sd++){std::string base=s.pat;size_t q=base.find('%');if(q!=std::string::npos)base.replace(q,1,sides[sd]);applyT(d,pos,base+"-"+(w<0?s.neg:s.pos),std::fabs(w));}}
 struct Mb{std::vector<SkinVertex> v;std::vector<uint32_t> idx;};
 }
+
+// ---- one level of Loop subdivision on a skinned prim (positions, morph deltas, UVs, skin weights, vertex colours). UV seams stay crack-free by smoothing on position-welded topology.
+static void subdividePrim(ModelPrim& mp){
+  size_t nv=mp.cv.size();if(nv==0||mp.ci.size()<3)return;
+  std::vector<int> mk;for(size_t k=0;k<mp.md.size();k++)if(mp.md[k].size()==nv*3)mk.push_back((int)k);
+  const int T=3*(1+(int)mk.size());
+  std::vector<float> tab(nv*T);for(size_t i=0;i<nv;i++){float* t=&tab[i*T];t[0]=mp.cv[i].p[0];t[1]=mp.cv[i].p[1];t[2]=mp.cv[i].p[2];for(size_t q=0;q<mk.size();q++)for(int c=0;c<3;c++)t[3+q*3+c]=mp.md[mk[q]][i*3+c];}
+  std::map<std::array<int,3>,int> wm;std::vector<int> W(nv),rep;for(size_t i=0;i<nv;i++){std::array<int,3> k={(int)std::lround(mp.cv[i].p[0]*10000),(int)std::lround(mp.cv[i].p[1]*10000),(int)std::lround(mp.cv[i].p[2]*10000)};auto it=wm.find(k);if(it==wm.end()){it=wm.emplace(k,(int)rep.size()).first;rep.push_back((int)i);}W[i]=it->second;}
+  size_t nw=rep.size();
+  struct E{int cnt=0;int opp[2]={-1,-1};};std::map<std::pair<int,int>,E> em;std::vector<std::set<int>> nb(nw);
+  for(size_t t=0;t+2<mp.ci.size();t+=3){int w[3]={W[mp.ci[t]],W[mp.ci[t+1]],W[mp.ci[t+2]]};for(int e=0;e<3;e++){int a=w[e],b=w[(e+1)%3],c=w[(e+2)%3];if(a==b)continue;auto key=std::make_pair(std::min(a,b),std::max(a,b));E& ed=em[key];if(ed.cnt<2)ed.opp[ed.cnt]=c;ed.cnt++;nb[a].insert(b);nb[b].insert(a);}}
+  std::vector<char> bd(nw,0);std::vector<std::vector<int>> bn(nw);for(auto& kv:em)if(kv.second.cnt==1){bd[kv.first.first]=bd[kv.first.second]=1;bn[kv.first.first].push_back(kv.first.second);bn[kv.first.second].push_back(kv.first.first);}
+  // new table for old (welded) vertices
+  std::vector<float> ot(nw*T);for(size_t w=0;w<nw;w++){const float* P=&tab[(size_t)rep[w]*T];float* O=&ot[w*T];int n=(int)nb[w].size();
+    if(bd[w]&&bn[w].size()==2){const float* A=&tab[(size_t)rep[bn[w][0]]*T];const float* B=&tab[(size_t)rep[bn[w][1]]*T];for(int c=0;c<T;c++)O[c]=0.75f*P[c]+0.125f*(A[c]+B[c]);}
+    else if(bd[w]||n<3){for(int c=0;c<T;c++)O[c]=P[c];}
+    else{float beta=n==3?3.f/16.f:3.f/(8.f*n);for(int c=0;c<T;c++)O[c]=(1-n*beta)*P[c];for(int q:nb[w]){const float* A=&tab[(size_t)rep[q]*T];for(int c=0;c<T;c++)O[c]+=beta*A[c];}}}
+  // edge values
+  std::map<std::pair<int,int>,std::vector<float>> ev;for(auto& kv:em){const float* A=&tab[(size_t)rep[kv.first.first]*T];const float* B=&tab[(size_t)rep[kv.first.second]*T];std::vector<float> v(T);
+    if(kv.second.cnt==2&&kv.second.opp[0]>=0&&kv.second.opp[1]>=0){const float* C=&tab[(size_t)rep[kv.second.opp[0]]*T];const float* D=&tab[(size_t)rep[kv.second.opp[1]]*T];for(int c=0;c<T;c++)v[c]=0.375f*(A[c]+B[c])+0.125f*(C[c]+D[c]);}
+    else for(int c=0;c<T;c++)v[c]=0.5f*(A[c]+B[c]);ev[kv.first]=std::move(v);}
+  std::vector<SkinVertex> nvv;std::vector<float> ntab;nvv.reserve(nv*4);ntab.reserve(nv*4*T);
+  for(size_t i=0;i<nv;i++){nvv.push_back(mp.cv[i]);const float* O=&ot[(size_t)W[i]*T];ntab.insert(ntab.end(),O,O+T);}
+  std::map<std::pair<uint32_t,uint32_t>,uint32_t> mid;
+  auto midpoint=[&](uint32_t a,uint32_t b)->uint32_t{auto key=std::make_pair(std::min(a,b),std::max(a,b));auto it=mid.find(key);if(it!=mid.end())return it->second;
+    const SkinVertex& A=mp.cv[a];const SkinVertex& B=mp.cv[b];SkinVertex m=A;for(int c=0;c<2;c++)m.uv[c]=0.5f*(A.uv[c]+B.uv[c]);for(int c=0;c<4;c++)m.c[c]=(unsigned char)((A.c[c]+B.c[c])/2);
+    std::map<int,float> ws;for(int k=0;k<4;k++){if(A.w[k]>0)ws[A.j[k]]+=0.5f*A.w[k];if(B.w[k]>0)ws[B.j[k]]+=0.5f*B.w[k];}std::vector<std::pair<float,int>> sv;for(auto& q:ws)sv.push_back({q.second,q.first});std::sort(sv.begin(),sv.end(),[](const std::pair<float,int>& x,const std::pair<float,int>& y){return x.first>y.first;});
+    float sum=0;for(size_t k=0;k<sv.size()&&k<4;k++)sum+=sv[k].first;for(int k=0;k<4;k++){if(k<(int)sv.size()&&sum>0){m.j[k]=(unsigned char)sv[k].second;m.w[k]=sv[k].first/sum;}else{m.j[k]=m.j[0];m.w[k]=0;}}
+    const std::vector<float>& e=ev[std::make_pair(std::min(W[a],W[b]),std::max(W[a],W[b]))];if(e.empty()){m.p[0]=0.5f*(A.p[0]+B.p[0]);m.p[1]=0.5f*(A.p[1]+B.p[1]);m.p[2]=0.5f*(A.p[2]+B.p[2]);ntab.insert(ntab.end(),T,0.f);for(int c=0;c<3;c++)ntab[ntab.size()-T+c]=m.p[c];}else ntab.insert(ntab.end(),e.begin(),e.end());
+    uint32_t id=(uint32_t)nvv.size();nvv.push_back(m);mid[key]=id;return id;};
+  std::vector<uint32_t> ni;ni.reserve(mp.ci.size()*4);
+  for(size_t t=0;t+2<mp.ci.size();t+=3){uint32_t a=mp.ci[t],b=mp.ci[t+1],c=mp.ci[t+2];uint32_t ab=midpoint(a,b),bc=midpoint(b,c),ca=midpoint(c,a);
+    ni.insert(ni.end(),{a,ab,ca,b,bc,ab,c,ca,bc,ab,bc,ca});}
+  size_t n2=nvv.size();for(size_t i=0;i<n2;i++){const float* t=&ntab[i*T];nvv[i].p[0]=t[0];nvv[i].p[1]=t[1];nvv[i].p[2]=t[2];}
+  for(size_t q=0;q<mk.size();q++){std::vector<float>& m=mp.md[mk[q]];m.assign(n2*3,0.f);for(size_t i=0;i<n2;i++)for(int c=0;c<3;c++)m[i*3+c]=ntab[i*T+3+q*3+c];}
+  // welded smooth normals
+  {std::map<std::array<int,3>,int> wk;std::vector<int> ww(n2);std::vector<Vec3> acc;for(size_t i=0;i<n2;i++){std::array<int,3> k={(int)std::lround(nvv[i].p[0]*10000),(int)std::lround(nvv[i].p[1]*10000),(int)std::lround(nvv[i].p[2]*10000)};auto it=wk.find(k);if(it==wk.end()){it=wk.emplace(k,(int)acc.size()).first;acc.push_back(Vec3{0,0,0});}ww[i]=it->second;}
+   for(size_t t=0;t+2<ni.size();t+=3){auto P=[&](uint32_t k){return Vec3{nvv[k].p[0],nvv[k].p[1],nvv[k].p[2]};};Vec3 a=P(ni[t]),b=P(ni[t+1]),c=P(ni[t+2]);Vec3 e1=b-a,e2=c-a;Vec3 f{e1.y*e2.z-e1.z*e2.y,e1.z*e2.x-e1.x*e2.z,e1.x*e2.y-e1.y*e2.x};for(int k=0;k<3;k++)acc[ww[ni[t+k]]]=acc[ww[ni[t+k]]]+f;}
+   for(size_t i=0;i<n2;i++){Vec3 n=acc[ww[i]];float l=std::sqrt(n.x*n.x+n.y*n.y+n.z*n.z);if(l<1e-12f){nvv[i].n[0]=0;nvv[i].n[1]=1;nvv[i].n[2]=0;}else{nvv[i].n[0]=n.x/l;nvv[i].n[1]=n.y/l;nvv[i].n[2]=n.z/l;}}}
+  mp.cv=std::move(nvv);mp.ci=std::move(ni);}
 bool humanAvailable(){return hd().ok;}
 bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
   const HData& d=hd();if(!d.ok)return false;std::vector<float> pos=d.base;
@@ -46,6 +88,7 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
   float rw[3]={cd.hv[5],cd.hv[6],cd.hv[7]};float rs=rw[0]+rw[1]+rw[2];if(rs<1e-3f){rw[0]=rw[1]=0;rw[2]=1;rs=1;}const char* rn[3]={"african","asian","caucasian"};
   for(int k=0;k<3;k++)for(int a=0;a<2;a++)for(int s=0;s<2;s++)applyT(d,pos,std::string("r-")+rn[k]+"-"+gn[s]+"-"+an[a],rw[k]/rs*gw[s]*aw[a]);
   for(int k=0;k<24;k++)applySlider(d,pos,kHumanSliders[k],cd.hv[8+k]);
+  for(auto& q:cd.xt){std::string nm=q.first;size_t pc=nm.find('%');if(pc==std::string::npos)applyT(d,pos,nm,q.second);else{for(const char* sd:{"l","r"}){std::string n2=nm;n2.replace(pc,1,sd);applyT(d,pos,n2,q.second);}}}
   // metres, feet on the ground, centred
   for(auto& x:pos)x*=0.1f;float mnY=1e9f,mxY=-1e9f,cx=0;for(int v=0;v<13380;v++){mnY=std::min(mnY,pos[v*3+1]);mxY=std::max(mxY,pos[v*3+1]);}
   for(int b=0;b<(int)d.bones.size();b++)if(d.bones[b].name=="root"){double sx=0;for(uint32_t v:d.bones[b].head)sx+=pos[v*3];cx=(float)(sx/d.bones[b].head.size());}
@@ -337,9 +380,26 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
     for(auto& f:fb){if(f.at.x==0&&f.at.y==0&&f.at.z==0)continue;int bi=addBone(f.name,f.par,f.at);
       for(auto& v:body.v){bool has=false;for(int k=0;k<4;k++)if(v.j[k]==f.par&&v.w[k]>0.f)has=true;if(!has)continue;float dd=ln3(Vec3{v.p[0]-f.at.x,v.p[1]-f.at.y,v.p[2]-f.at.z})/f.r;if(dd>=1.f)continue;float g=1.f-dd;g=g*g*(3-2*g)*f.k;transfer(v,f.par,{{bi,g}});}}
     Vec3 M=(lu+ll2)*0.5f;if(M.x!=0||M.y!=0){int t1=addBone("tongue1",jJ,Vec3{M.x,M.y-0.004f*Hh,M.z-0.030f*Hh});int t2=addBone("tongue2",t1,Vec3{M.x,M.y-0.004f*Hh,M.z-0.016f*Hh});addBone("tongue3",t2,Vec3{M.x,M.y-0.003f*Hh,M.z-0.003f*Hh});}
+    // per-vertex skin masks (vertex colour on the body mesh): R = stubble, G = eye-socket shading, B = redness / translucency (ears, nose, lips, flush)
+    {Vec3 eL=allHp[jEyeL],eR=allHp[jEyeR];Vec3 mu=lu,ml=ll2;Vec3 chin=lmark("chin/chin-prominent-incr",3,0.08f);Vec3 nt=lmark("nose/nose-volume-incr",3,0.08f);
+     Vec3 earL=lmark("ears/l-ear-scale-incr",0,0.1f),earR=lmark("ears/r-ear-scale-incr",0,0.1f);
+     float eyeY=(eL.y+eR.y)*0.5f,mouthY=(mu.y+ml.y)*0.5f,earZ=(earL.z+earR.z)*0.5f;float topY=eyeY-(eyeY-mouthY)*0.42f,botY=chin.y-0.075f*Hh;
+     auto sm=[](float a,float b,float x){float t=std::min(1.f,std::max(0.f,(x-a)/(b-a)));return t*t*(3-2*t);};
+     auto bl=[&](const Vec3& c,const SkinVertex& v,float rx,float ry,float rz){float dx=(v.p[0]-c.x)/rx,dy=(v.p[1]-c.y)/ry,dz=(v.p[2]-c.z)/rz;float q=std::sqrt(dx*dx+dy*dy+dz*dz);return q>=1.f?0.f:sm(0.f,1.f,1.f-q);};
+     for(auto& v:body.v){bool headish=false;for(int k=0;k<4;k++)if(v.w[k]>0.f&&(v.j[k]==jH||v.j[k]==jJ||v.j[k]==jb("neck01")))headish=true;if(!headish)continue;
+       float x=std::fabs(v.p[0]-cxm),y=v.p[1],z=v.p[2];
+       float st=sm(botY,botY+0.03f*Hh,y)*(1.f-sm(topY-0.03f*Hh,topY,y))*sm(earZ+0.00f*Hh,earZ+0.035f*Hh,z)*(1.f-sm(0.075f*Hh,0.095f*Hh,x));
+       if(y<chin.y-0.012f*Hh)st*=sm(-0.02f*Hh,0.02f*Hh,z-(chin.z-0.045f*Hh));   // neck: only the front
+       st*=1.f-0.95f*std::max(bl(mu,v,0.020f*Hh,0.010f*Hh,0.03f*Hh),bl(ml,v,0.020f*Hh,0.012f*Hh,0.03f*Hh));   // lips stay clean
+       st*=1.f-0.9f*bl(nt,v,0.014f*Hh,0.014f*Hh,0.03f*Hh);
+       float sk=std::max(bl(Vec3{eL.x,eL.y-0.011f*Hh,eL.z+0.003f*Hh},v,0.021f*Hh,0.013f*Hh,0.03f*Hh),bl(Vec3{eR.x,eR.y-0.011f*Hh,eR.z+0.003f*Hh},v,0.021f*Hh,0.013f*Hh,0.03f*Hh));
+       sk=std::max(sk,0.55f*std::max(bl(Vec3{eL.x,eL.y+0.010f*Hh,eL.z+0.003f*Hh},v,0.021f*Hh,0.009f*Hh,0.03f*Hh),bl(Vec3{eR.x,eR.y+0.010f*Hh,eR.z+0.003f*Hh},v,0.021f*Hh,0.009f*Hh,0.03f*Hh)));
+       float rd=std::max(std::max(bl(earL,v,0.030f*Hh,0.032f*Hh,0.03f*Hh),bl(earR,v,0.030f*Hh,0.032f*Hh,0.03f*Hh)),std::max(0.55f*bl(nt,v,0.014f*Hh,0.014f*Hh,0.025f*Hh),0.6f*std::max(bl(mu,v,0.022f*Hh,0.012f*Hh,0.03f*Hh),bl(ml,v,0.022f*Hh,0.014f*Hh,0.03f*Hh))));
+       rd=std::max(rd,0.22f*std::max(bl(Vec3{eL.x*0.8f+cxm*0.2f,eL.y-0.035f*Hh,eL.z},v,0.04f*Hh,0.03f*Hh,0.04f*Hh),bl(Vec3{eR.x*0.8f+cxm*0.2f,eR.y-0.035f*Hh,eR.z},v,0.04f*Hh,0.03f*Hh,0.04f*Hh)));
+       v.c[0]=(unsigned char)(255*std::min(1.f,st));v.c[1]=(unsigned char)(255*std::min(1.f,sk));v.c[2]=(unsigned char)(255*std::min(1.f,rd));}}
   }
-  Part parts[8]={{&body,skin},{&shirt,cd.col[2]},{&pants,cd.col[3]},{&shoes,cd.col[4]},{&hair,darker(cd.col[1],0.45f)},{&brow,cd.col[1]},{&eyeW,0xf2f2ee},{&iris,0x4a2f1c}};
-  for(int i=0;i<8;i++){Mb& m=*parts[i].m;if(m.idx.empty())continue;if(i>0&&i<6&&i!=0)normals(m);ModelMat mm;mm.tex=wt;mm.kind=(i==0?1:i<=3?2:i<=5?3:4);unsigned c=parts[i].col;mm.col[0]=((c>>16)&255)/255.f;mm.col[1]=((c>>8)&255)/255.f;mm.col[2]=(c&255)/255.f;mm.col[3]=1;int mi=(int)out.mats.size();out.mats.push_back(mm);
+  Part parts[8]={{&body,skin},{&shirt,cd.col[2]},{&pants,cd.col[3]},{&shoes,cd.col[4]},{&hair,darker(cd.col[1],0.45f)},{&brow,cd.col[1]},{&eyeW,0xe6e1d8},{&iris,cd.irisCol}};
+  for(int i=0;i<8;i++){Mb& m=*parts[i].m;if(m.idx.empty())continue;if(i>0&&i<6&&i!=0)normals(m);ModelMat mm;mm.tex=wt;mm.kind=(i==0?1:i<=3?2:i<=5?3:i==7?4:4);unsigned c=parts[i].col;mm.col[0]=((c>>16)&255)/255.f;mm.col[1]=((c>>8)&255)/255.f;mm.col[2]=(c&255)/255.f;mm.col[3]=1;int mi=(int)out.mats.size();out.mats.push_back(mm);
     ModelPrim mp;mp.mesh=r.uploadSkin(m.v,m.idx);mp.mat=mi;mp.cv=m.v;mp.ci=m.idx;out.prims.push_back(std::move(mp));}
   // expression morphs (on the body prim = prim 0)
   struct Mix{const char* name;std::vector<std::pair<const char*,float>> u;};
@@ -426,6 +486,7 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
    static const float tm[3]={0.80f,1.0f,1.38f},am[3]={0.55f,0.85f,1.10f};
    for(int g=0;g<9;g++)addCards(strands[g],tipS[g],hc0*(tm[g%3]*am[g/3]),0.f,stripTex);
    addCards(cardsB,tipB,hc0*1.0f,0.f,0,17);addCards(beardS[0],tipBd[0],hc0*0.75f,0.f,stripTex,17);addCards(beardS[1],tipBd[1],hc0*1.05f,0.f,stripTex,17);}
+  if(cd.hiRig){for(auto& mp:out.prims){if(mp.cv.empty()||mp.mat<0||mp.mat>=(int)out.mats.size())continue;int kd=out.mats[mp.mat].kind;if(kd==1||kd==2){subdividePrim(mp);mp.mesh=r.uploadSkin(mp.cv,mp.ci);}}}
   out.morphW.assign(mixes.size(),0.f);for(int k=0;k<6;k++)out.morphW[k]=cd.ex[k];out.applyMorphs(r);
   float rad=0.5f;out.fit=cd.height/Hh;out.foot=0;out.height=cd.height;out.radius=std::max(0.5f,rad*out.fit);out.autoRig=true;
   Anim lo;lo.name="Locomotion";lo.dur=1;out.anims.push_back(lo);out.builtin=(int)out.anims.size();return true;}
