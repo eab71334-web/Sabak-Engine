@@ -95,7 +95,7 @@ void App::voiceRenderFace(){
   Model* m=modelFor("gen:teacher");if(!m)return;
   voiceMouthApply(m);
   Entity* en=vcScene_.get(vcFaceId_);if(en){en->rot={0,std::sin(t_*0.6f)*4.f,0};}
-  if(dbgFace_){if(en){if(!dbgAnim_.empty())en->anim=dbgAnim_;en->rot={0,0,0};{extern float g_dbgWristTwist;g_dbgWristTwist=dbgTwist_;}}shadowR_=0.30f;renderThumb(vcFace_,vcScene_,dbgFE_,dbgFT_,dbgFF_);shadowR_=55.f;return;}
+  if(dbgFace_){if(en){if(!dbgAsset_.empty())en->asset=dbgAsset_;if(!dbgAnim_.empty())en->anim=dbgAnim_;en->rot={0,0,0};{extern float g_dbgWristTwist,g_dbgUpperTwist;g_dbgWristTwist=dbgTwist_;g_dbgUpperTwist=dbgTwist2_;}}shadowR_=0.30f;renderThumb(vcFace_,vcScene_,dbgFE_,dbgFT_,dbgFF_);shadowR_=55.f;return;}
   shadowR_=0.30f;renderThumb(vcFace_,vcScene_,Vec3{0.012f,1.672f,0.80f},Vec3{0.012f,1.650f,0.0f},0.50f);shadowR_=55.f;
 }
 void App::drawFace(float cx,float cy,float sc){(void)cx;(void)cy;(void)sc;}

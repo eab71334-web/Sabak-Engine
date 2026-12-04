@@ -148,7 +148,7 @@ static void ragApply(const Model& M,RagState& R,std::vector<TRS>& p,float dt){
   if(R.pHips>=0){int hn=R.node[R.pHips];int pa=M.parent[hn];Vec3 tn=pa>=0?xformInv(W0[pa],R.x[R.pHips]):R.x[R.pHips];p[hn].t=p[hn].t+(tn-p[hn].t)*R.blend;}}
 
 // ------------------------------------------------------------------ the pose stage between sampling and the old post() effects
-float g_dbgWristTwist=0;
+float g_dbgWristTwist=0;float g_dbgUpperTwist=0;
 void ModelInst::postBase(std::vector<TRS>& p){
   if(!m||p.empty())return;const Model& M=*m;
   if(snapK<1&&snap.size()==p.size()){float k=snapK*snapK*(3-2*snapK);for(size_t i=0;i<p.size();i++){TRS& o=p[i];const TRS& s=snap[i];o.t=s.t+(o.t-s.t)*k;o.s=s.s+(o.s-s.s)*k;float r[4];nl(s.r,o.r,k,r);for(int j=0;j<4;j++)o.r[j]=r[j];}}
@@ -159,12 +159,17 @@ void ModelInst::postBase(std::vector<TRS>& p){
       float ri[4],dq[4],id[4]={0,0,0,1},sc[4],o[4];qi(r[i].r,ri);qm(ri,c[i].r,dq);qn(dq);nl(id,dq,w,sc);qm(p[i].r,sc,o);qn(o);for(int j=0;j<4;j++)p[i].r[j]=o[j];
       p[i].t=p[i].t+(c[i].t-r[i].t)*w;}}
   if(rag){if(!rag->inited)ragInit(M,*rag,p);if(rag->base.size()==p.size()){ragStep(*rag,lastDt);ragApply(M,*rag,p,lastDt);}}
-  // forearm twist bones: take half of the wrist roll about the forearm axis so the skin twists smoothly (no candy-wrapper)
-  if(!twInit){twInit=true;twIdx.clear();for(size_t i=0;i<M.nodeName.size();i++)if(M.nodeName[i].rfind("twist_fore",0)==0){int pi=M.parent[i];int wr=-1;for(size_t c=0;c<M.nodeName.size();c++)if(M.parent[c]==pi&&M.boneRole((int)c).rfind("hand",0)==0)wr=(int)c;if(wr>=0){twIdx.push_back((int)i);twIdx.push_back(wr);}}}
-  for(size_t k=0;k+1<twIdx.size();k+=2){int ti=twIdx[k],wr=twIdx[k+1];if(ti>=(int)p.size()||wr>=(int)p.size())continue;
-    if(g_dbgWristTwist!=0){float h=g_dbgWristTwist*0.5f,ax[3]={p[wr].t.x,p[wr].t.y,p[wr].t.z};float l=std::sqrt(ax[0]*ax[0]+ax[1]*ax[1]+ax[2]*ax[2]);if(l>1e-6f){float sn=std::sin(h)/l;float tq[4]={ax[0]*sn,ax[1]*sn,ax[2]*sn,std::cos(h)},o[4];qm(p[wr].r,tq,o);qn(o);for(int j=0;j<4;j++)p[wr].r[j]=o[j];}}
-    float q[4]={p[wr].r[0],p[wr].r[1],p[wr].r[2],p[wr].r[3]};if(q[3]<0)for(float& x:q)x=-x;float ax[3]={p[wr].t.x,p[wr].t.y,p[wr].t.z};float l=std::sqrt(ax[0]*ax[0]+ax[1]*ax[1]+ax[2]*ax[2]);if(l<1e-6f)continue;for(float& x:ax)x/=l;
-    float pr=q[0]*ax[0]+q[1]*ax[1]+q[2]*ax[2];float tw[4]={ax[0]*pr,ax[1]*pr,ax[2]*pr,q[3]};qn(tw);float id[4]={0,0,0,1},h[4];nl(id,tw,0.5f,h);for(int j=0;j<4;j++)p[ti].r[j]=h[j];}
+  // twist bones. dst-type (fore/calf): take a fraction of the child's roll about the limb axis; src-type (upper arm / thigh): cancel part of the parent's own roll so it eases in from the shoulder/hip
+  if(!twInit){twInit=true;twIdx.clear();twF.clear();for(size_t i=0;i<M.nodeName.size();i++){const std::string& nm=M.nodeName[i];if(nm.rfind("twist_",0)!=0)continue;int pi=M.parent[i];if(pi<0)continue;std::string k=nm.substr(6,4);int ref=-1,ax=-1,type=0;float f=0.5f;
+      if(k=="fore"||k=="calf"){for(size_t c=0;c<M.nodeName.size();c++){if(M.parent[c]!=pi||(int)c==(int)i)continue;std::string r=M.boneRole((int)c);if((k=="fore"&&r.rfind("hand",0)==0)||(k=="calf"&&r.rfind("foot",0)==0))ref=(int)c;}ax=ref;}
+      else if(k=="upa1"||k=="upa2"||k=="thi1"||k=="thi2"){type=1;ref=pi;f=(k[3]=='1')?0.88f:0.45f;float best=0;for(size_t c=0;c<M.nodeName.size();c++){if(M.parent[c]!=pi||M.nodeName[c].rfind("twist_",0)==0)continue;const Vec3& t=M.rest[c].t;float l=std::sqrt(t.x*t.x+t.y*t.y+t.z*t.z);if(l>best){best=l;ax=(int)c;}}}
+      if(ref>=0&&ax>=0){twIdx.push_back((int)i);twIdx.push_back(ref);twIdx.push_back(ax);twIdx.push_back(type);twF.push_back(f);}}}
+  extern float g_dbgUpperTwist;
+  for(size_t k=0,n=0;k+3<twIdx.size();k+=4,n++){int ti=twIdx[k],ref=twIdx[k+1],axn=twIdx[k+2],type=twIdx[k+3];if(ti>=(int)p.size()||ref>=(int)p.size()||axn>=(int)p.size())continue;
+    const Vec3& rt=M.rest[axn].t;float ax[3]={rt.x,rt.y,rt.z};float l=std::sqrt(ax[0]*ax[0]+ax[1]*ax[1]+ax[2]*ax[2]);if(l<1e-6f)continue;for(float& x:ax)x/=l;
+    float dbg=type?g_dbgUpperTwist:g_dbgWristTwist;if(dbg!=0){float h=dbg*0.5f,sn=std::sin(h);float tq[4]={ax[0]*sn,ax[1]*sn,ax[2]*sn,std::cos(h)},o[4];qm(p[ref].r,tq,o);qn(o);for(int j=0;j<4;j++)p[ref].r[j]=o[j];}
+    float q[4]={p[ref].r[0],p[ref].r[1],p[ref].r[2],p[ref].r[3]};if(q[3]<0)for(float& x:q)x=-x;float pr=q[0]*ax[0]+q[1]*ax[1]+q[2]*ax[2];float th=2.f*std::atan2(pr,q[3]);float ang=(type?-1.f:1.f)*twF[n]*th;
+    float sn=std::sin(ang*0.5f);p[ti].r[0]=ax[0]*sn;p[ti].r[1]=ax[1]*sn;p[ti].r[2]=ax[2]*sn;p[ti].r[3]=std::cos(ang*0.5f);}
   lastPose=p;}
 }  // namespace sk
 

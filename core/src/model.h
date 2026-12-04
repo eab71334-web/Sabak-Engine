@@ -58,7 +58,7 @@ struct ModelInst {
   void play(const std::string& name,float fade=0.2f);
   // ---- motion extras: blend trees, additive layers, root motion, ragdoll
   int treeI=-1; float treePh=0,snapK=1; std::vector<TRS> snap,lastPose; std::vector<AddLayer> layers; bool rootMotion=false; Vec3 rmAcc; std::shared_ptr<RagState> rag;
-  std::vector<int> twIdx; bool twInit=false; float dbgWristTwist=0; std::shared_ptr<struct SoftState> soft; bool softUpdate(float dt,float fitScale); std::shared_ptr<FaceState> face; void setEmotion(const std::string& name,float k=1.f); bool faceUpdate(float dt); bool hasFaceRig() const;
+  std::vector<int> twIdx; std::vector<float> twF; bool twInit=false; float dbgWristTwist=0; std::shared_ptr<struct SoftState> soft; bool softUpdate(float dt,float fitScale); std::shared_ptr<FaceState> face; void setEmotion(const std::string& name,float k=1.f); bool faceUpdate(float dt); bool hasFaceRig() const;
   void playTree(const std::string& name); void playAny(const std::string& name);                       // playAny: blend tree if one has that name, else a clip
   void addLayer(const std::string& clip,float weight=1.f,const std::string& maskRole="",float fadeIn=0.10f,float fadeOut=0.25f,bool loop=false);
   void clearLayers(); Vec3 takeRootMotion();                                                              // metres in model-forward space, since last call
@@ -74,7 +74,7 @@ struct HumanSlider { const char* name; const char* pat; const char* neg; const c
 extern const HumanSlider kHumanSliders[24];
 bool humanAvailable();
 struct CharDef { std::string name="Character"; bool human=true; float ex[6]={0,0,0,0,0,0}; float hv[40]={0.85f,0.12f,0.5f,0.5f,0.5f,0,0,1,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f};   // hv[0..7]=gender,age,muscle,weight,-,african,asian,caucasian; hv[8+k]=detail sliders float ex[6]={0,0,0,0,0,0};   // expression sliders (not saved): smile, mouth, blink, brows up, angry, sad
-  float hairLen=1.f,hairDens=1.f,hairCurl=0.f,hairClump=0.3f,hairFrizz=1.f,browK=1.f; int beard=0;   // Hair Studio (not saved)
+  bool hiRig=false; float hairLen=1.f,hairDens=1.f,hairCurl=0.f,hairClump=0.3f,hairFrizz=1.f,browK=1.f; int beard=0;   // Hair Studio (not saved)
   float height=1.8f,build=0.5f,muscle=0.4f,head=0.5f,shoulder=0.5f; int hair=1,outfit=0; unsigned col[5]={0xd9a07a,0x3a2418,0x3b6fb6,0x2d3340,0x1c1c1c};   // colors: skin, hair, shirt, pants, shoes
   bool save(const std::string& path) const; bool load(const std::string& path); };
 bool buildCharacter(Renderer& r,const CharDef& cd,Model& out);

@@ -102,7 +102,7 @@ bool loadModel(Renderer& r,const std::string& name,float targetHeight,Model& out
     if(n->has_translation)k.t={n->translation[0],n->translation[1],n->translation[2]};if(n->has_rotation)for(int j=0;j<4;j++)k.r[j]=n->rotation[j];if(n->has_scale)k.s={n->scale[0],n->scale[1],n->scale[2]};}
   // skin
   if(d->skins_count>0){cgltf_skin* sk=&d->skins[0];for(size_t j=0;j<sk->joints_count;j++){out.joints.push_back((int)(sk->joints[j]-d->nodes));Mat4 m=Mat4::identity();if(sk->inverse_bind_matrices)cgltf_accessor_read_float(sk->inverse_bind_matrices,j,m.m,16);out.ibm.push_back(m);}}
-  bool rig=d->skins_count==0;if(!rig&&(out.joints.empty()||out.joints.size()>80)){cgltf_free(d);return false;}
+  bool rig=d->skins_count==0;if(!rig&&(out.joints.empty()||out.joints.size()>128)){cgltf_free(d);return false;}
   // materials + textures
   std::map<std::string,unsigned> cache;std::vector<unsigned char> white{255,255,255,255};unsigned wt=r.createTexture(white.data(),1,1);std::map<unsigned,std::pair<std::vector<unsigned char>,std::string>> rawImg;
   auto loadImg=[&](cgltf_texture* t)->unsigned{if(!t||!t->image)return wt;std::string key;int w=0,h=0,c=0;unsigned char* px=nullptr;
@@ -332,7 +332,7 @@ static bool loadFbx(Renderer& r,const std::string& path,float targetHeight,Model
       if(it!=matIdx.end())mi=it->second;else{ModelMat mm;mm.tex=wt;if(mt){const ufbx_material_map& bc=mt->pbr.base_color.has_value?mt->pbr.base_color:mt->fbx.diffuse_color;mm.tex=texOf(bc.texture);if(bc.has_value&&!bc.texture){mm.col[0]=(float)bc.value_vec4.x;mm.col[1]=(float)bc.value_vec4.y;mm.col[2]=(float)bc.value_vec4.z;}}
         mi=(int)out.mats.size();out.mats.push_back(mm);matIdx[key]=mi;}
       ModelPrim mp;mp.mesh=r.uploadSkin(vs,idx);mp.mat=mi;mp.cv=vs;mp.ci=idx;out.prims.push_back(std::move(mp));}}
-  if(out.joints.empty()||out.joints.size()>80||out.prims.empty()){ufbx_free_scene(sc);return false;}
+  if(out.joints.empty()||out.joints.size()>128||out.prims.empty()){ufbx_free_scene(sc);return false;}
   // animations (baked at 30 fps)
   for(size_t si=0;si<sc->anim_stacks.count;si++){ufbx_anim_stack* st=sc->anim_stacks.data[si];Anim an;an.name=std::string(st->name.data,st->name.length);if(an.name.empty())an.name="clip"+std::to_string(si);
     double t0=st->time_begin,t1=st->time_end;an.dur=(float)std::max(0.0,t1-t0);int fr=std::max(2,(int)std::ceil(an.dur*30)+1);
