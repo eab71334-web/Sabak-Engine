@@ -327,6 +327,7 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
    {"cheekPuff",{{"cheek/l-cheek-volume-incr",1.f,0,false},{"cheek/r-cheek-volume-incr",1.f,0,false},{"mouth-compression",0.2f,0,true}}},
    {"neckTense",{{"neck-platysma",1.f,0,true}}}};
   size_t fmBase=mixes.size();for(auto& f:fm)mixes.push_back({f.name,{}});
+  size_t jgBase=mixes.size();for(const char* n:{"jigChest","jigBelly","jigGlute","corrBicepL","corrBicepR"})mixes.push_back({n,{}});
   ModelPrim& bp=out.prims[0];bp.md.assign(mixes.size(),std::vector<float>(bp.cv.size()*3,0.f));out.morphNames.clear();
   for(size_t k=0;k<mixes.size();k++){out.morphNames.push_back(mixes[k].name);std::vector<float> dl(d.nV*3,0.f);for(auto& u:mixes[k].u)applyT(d,dl,std::string("x/")+u.first,u.second);
     for(size_t i=0;i<bp.cv.size();i++){uint32_t o=d.oOrig[i];for(int c=0;c<3;c++){float val=dl[o*3+c]*0.1f;if(flip&&c==0)val=-val;bp.md[k][i*3+c]=val;}}}
@@ -337,6 +338,26 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
      for(auto& u:fm[k].u){std::vector<float> dl(d.nV*3,0.f);applyT(d,dl,u.x?std::string("x/")+u.t:std::string(u.t),u.w);
        for(size_t i=0;i<bp.cv.size();i++){uint32_t o=d.oOrig[i];float m=1.f;if(u.side){float t=std::min(1.f,std::max(0.f,0.5f+0.5f*(d.base[o*3]*sL)/W));t=t*t*(3-2*t);m=u.side==1?t:1.f-t;}
          for(int c=0;c<3;c++){float val=dl[o*3+c]*0.1f*m;if(flip&&c==0)val=-val;md[i*3+c]+=val;}}}}}
+  // soft-tissue (chest/belly/glute bounce) and bicep-bulge corrective morphs: pure position blobs so body AND clothes get them
+  {auto J=[&](const char* n){for(size_t i=0;i<nb;i++)if(d.bones[i].name==n)return hp[i];return Vec3{0,0,0};};
+   Vec3 cC=(J("spine01")+J("spine03"))*0.5f,cB=J("spine05"),cG=J("root");float fz=0.05f*Hh;
+   cC.z+=fz;cB.z+=0.045f*Hh;cB.y-=0.02f*Hh;cG.z-=0.065f*Hh;cG.y-=0.015f*Hh;
+   auto blob=[](float dx,float dy,float dz,float r){float q=std::sqrt(dx*dx+dy*dy+dz*dz)/r;if(q>=1.f)return 0.f;float w=1.f-q;return w*w*(3.f-2.f*w);};
+   Vec3 armH[2]={J("upperarm01.L"),J("upperarm01.R")},armT[2]={J("lowerarm01.L"),J("lowerarm01.R")};
+   auto fillPrim=[&](ModelPrim& mp){size_t nv=mp.cv.size();mp.md.resize(mixes.size());
+     for(int k=0;k<5;k++){std::vector<float>& m=mp.md[jgBase+k];m.assign(nv*3,0.f);}
+     for(size_t i=0;i<nv;i++){float x=mp.cv[i].p[0],y=mp.cv[i].p[1],z=mp.cv[i].p[2];
+       float wc=blob(x-cC.x,y-cC.y,z-cC.z,0.075f*Hh);float wb=blob(x-cB.x,y-cB.y,z-cB.z,0.075f*Hh);float wg=blob(x-cG.x,y-cG.y,z-cG.z,0.09f*Hh);
+       // chest: split by side so it does not bridge through the sternum, still fine as one mass
+       mp.md[jgBase][i*3+1]=0.010f*Hh*wc;mp.md[jgBase][i*3+2]=0.003f*Hh*wc;
+       mp.md[jgBase+1][i*3+1]=0.009f*Hh*wb;mp.md[jgBase+1][i*3+2]=0.003f*Hh*wb;
+       mp.md[jgBase+2][i*3+1]=0.010f*Hh*wg;mp.md[jgBase+2][i*3+2]=-0.002f*Hh*wg;
+       for(int sd=0;sd<2;sd++){Vec3 A=armH[sd],B=armT[sd];Vec3 ax=B-A;float al=std::sqrt(ax.x*ax.x+ax.y*ax.y+ax.z*ax.z);if(al<1e-6f)continue;ax=ax*(1/al);
+         float px=x-A.x,py=y-A.y,pz=z-A.z;float tt=(px*ax.x+py*ax.y+pz*ax.z)/al;Vec3 rv{px-ax.x*tt*al,py-ax.y*tt*al,pz-ax.z*tt*al};float rl=std::sqrt(rv.x*rv.x+rv.y*rv.y+rv.z*rv.z);
+         if(tt<0.1f||tt>0.95f||rl<1e-6f||rl>0.07f*Hh)continue;float u=(tt-0.55f)/0.38f;float f=std::max(0.f,1.f-u*u);f=f*f;float amp=0.0045f*Hh*f;
+         std::vector<float>& m=mp.md[jgBase+3+sd];m[i*3]+=rv.x/rl*amp;m[i*3+1]+=rv.y/rl*amp;m[i*3+2]+=rv.z/rl*amp;}}};
+   for(auto& mp:out.prims){if(mp.cv.empty()||mp.mat<0||mp.mat>=(int)out.mats.size())continue;int kd=out.mats[mp.mat].kind;if(kd==1||kd==2)fillPrim(mp);}
+  }
   // mouth-interior prims (after the body morphs so prim 0 stays the body)
   if(haveMouth){
     auto addExtra=[&](Mb& m,Vec3 col,int kind,std::vector<std::pair<int,Vec3>> mv){if(m.idx.empty())return;ModelMat mm;mm.tex=wt;mm.kind=kind;mm.col[0]=col.x;mm.col[1]=col.y;mm.col[2]=col.z;mm.col[3]=1;int mi=(int)out.mats.size();out.mats.push_back(mm);

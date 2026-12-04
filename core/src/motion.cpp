@@ -167,3 +167,20 @@ void ModelInst::postBase(std::vector<TRS>& p){
     float pr=q[0]*ax[0]+q[1]*ax[1]+q[2]*ax[2];float tw[4]={ax[0]*pr,ax[1]*pr,ax[2]*pr,q[3]};qn(tw);float id[4]={0,0,0,1},h[4];nl(id,tw,0.5f,h);for(int j=0;j<4;j++)p[ti].r[j]=h[j];}
   lastPose=p;}
 }  // namespace sk
+
+namespace sk{
+// soft tissue: chest / belly / glute spring bounce from the hips' vertical acceleration + bicep bulge from elbow flexion (drives the jig*/corr* morphs built in human.cpp)
+struct SoftState{int ix[5]={-2,-2,-2,-2,-2};int el[2]={-1,-1};float x[3]={0,0,0},v[3]={0,0,0};float py=0,pv=0;bool init=false;float out[5]={9,9,9,9,9};float cb[2]={0,0};};
+bool ModelInst::softUpdate(float dt,float fitS){
+  if(!m||lastPose.empty()||dt<=0)return false;const Model& M=*m;if(!soft){soft=std::make_shared<SoftState>();SoftState& S=*soft;const char* nm[5]={"jigChest","jigBelly","jigGlute","corrBicepL","corrBicepR"};for(int i=0;i<5;i++)S.ix[i]=M.morphIndex(nm[i]);
+    for(size_t i=0;i<M.nodeName.size();i++){if(M.nodeName[i]=="lowerarm01.L")S.el[0]=(int)i;if(M.nodeName[i]=="lowerarm01.R")S.el[1]=(int)i;}}
+  SoftState& S=*soft;if(S.ix[0]<0)return false;dt=std::min(dt,0.05f);
+  int hn=M.rootNode();float hy=0;if(hn>=0&&hn<(int)world.size())hy=world[hn].m[13]*fitS;
+  if(!S.init){S.init=true;S.py=hy;S.pv=0;}float vy=(hy-S.py)/dt;float ay=std::max(-30.f,std::min(30.f,(vy-S.pv)/dt));S.py=hy;S.pv=vy;
+  const float K[3]={260,200,320},C[3]={6,8,7},G[3]={0.40f,0.30f,0.45f};
+  for(int i=0;i<3;i++){int sub=2;float h=dt/sub;for(int q=0;q<sub;q++){float a=K[i]*(-G[i]*ay-S.x[i])-C[i]*S.v[i];S.v[i]+=a*h;S.x[i]+=S.v[i]*h;}S.x[i]=std::max(-1.f,std::min(1.f,S.x[i]));}
+  for(int sd=0;sd<2;sd++){float f=0;int e=S.el[sd];if(e>=0&&e<(int)lastPose.size()){float w=std::fabs(lastPose[e].r[3]);float ang=2.f*std::acos(std::min(1.f,w));f=std::max(0.f,std::min(1.f,ang/2.1f));}S.cb[sd]+=(f-S.cb[sd])*(1.f-std::exp(-dt*12.f));}
+  float val[5]={S.x[0],S.x[1],S.x[2],S.cb[0],S.cb[1]};bool ch=false;
+  for(int i=0;i<5;i++)if(S.ix[i]>=0&&std::fabs(val[i]-S.out[i])>0.012f){S.out[i]=val[i];m->morphW[S.ix[i]]=val[i];ch=true;}
+  return ch;}
+}
