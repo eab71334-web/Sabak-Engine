@@ -4,6 +4,7 @@
 #include <vector>
 #include <map>
 #include <array>
+#include <memory>
 #include "renderer.h"
 namespace sk {
 extern std::string g_assetDir;                       // folder holding hero.glb, horse.glb and tex/
@@ -18,6 +19,10 @@ float easeF(int e,float f); float easeBz(const float* b,float x);
 void clipEval(const std::vector<ClipKey>& ks,float t,Vec3& rot,Vec3& pos);   // raw = baked/retargeted data kept as-is
 struct SMState { std::string name,clip; };
 struct SMTrans { int from=0,to=0,kind=0; float val=1.f; std::string trig; };   // from -1 = any state; kind 0 speed> 1 speed< 2 trigger 3 clip finished
+struct BlendPoint { float v=0; std::string clip; };
+struct BlendTree { std::string name; std::vector<BlendPoint> pts; };   // 1-D blend tree: clips placed along a parameter (speed); neighbours are mixed at the same normalised phase (foot-synced)
+struct AddLayer { std::string clip; float t=0,speed=1,weight=1,fadeIn=0.10f,fadeOut=0.25f,age=0; bool loop=false; int mask=-1; };   // additive layer: (clip - its first frame) added on top of the base pose, optionally limited to one bone subtree
+struct RagState;
 struct Fx { bool gait=true,breath=true,secondary=true,foot=true; };
 struct Model {
   float sway[3]={0,0,0};   // hair sway (model space), applied in the vertex shader to kind-16 meshes
@@ -33,6 +38,10 @@ struct Model {
   void bakeClip(int ci); void basePose(int ci,float t,std::vector<TRS>& p) const;
   std::string boneRole(int node) const; int mirrorNode(int node) const; bool isUpper(int node) const;
   void sampleLoco(float param,float phase,std::vector<TRS>& out) const; float locoCycle(float param) const;
+  std::vector<BlendTree> trees; int treeIndex(const std::string& n) const; int addTree(const BlendTree& t);
+  void sampleTree(int ti,float param,float phase,std::vector<TRS>& out) const; float treeCycle(int ti,float param) const;
+  mutable int rootIdx=-2; int rootNode() const; int roleNodeIdx(const std::string& role) const;
+  void makeMotionLibrary();   // default blend tree "Move" (idle/walk/run) + additive hit/flinch layers, built from whatever the rig has
   int addClip(const std::string& name,const std::string& base);
   void removeClip(int ci);
   std::string uniqueClipName(const std::string& n) const;
@@ -46,6 +55,13 @@ struct ModelInst {
   bool lookOn=false; float lookYaw=0,lookPitch=0,lcY=0,lcP=0,lastDt=0.016f,clock=0; bool needStep=false; std::map<int,std::array<float,6>> sp;
   void post(std::vector<TRS>& p); bool fxOff=false; int smState=-1; std::string trigger; void smTick(float speed);
   void play(const std::string& name,float fade=0.2f);
+  // ---- motion extras: blend trees, additive layers, root motion, ragdoll
+  int treeI=-1; float treePh=0,snapK=1; std::vector<TRS> snap,lastPose; std::vector<AddLayer> layers; bool rootMotion=false; Vec3 rmAcc; std::shared_ptr<RagState> rag;
+  void playTree(const std::string& name); void playAny(const std::string& name);                       // playAny: blend tree if one has that name, else a clip
+  void addLayer(const std::string& clip,float weight=1.f,const std::string& maskRole="",float fadeIn=0.10f,float fadeOut=0.25f,bool loop=false);
+  void clearLayers(); Vec3 takeRootMotion();                                                              // metres in model-forward space, since last call
+  void ragdollStart(Vec3 impulse=Vec3{0,0,0},const std::string& hitRole="hips"); void ragdollStop(); bool ragdollOn() const;
+  void updateCore(float dt,float speed); void postBase(std::vector<TRS>& p);
   void update(float dt,float speed=1.f);
   void evaluate();
 };

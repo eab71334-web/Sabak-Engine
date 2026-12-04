@@ -27,7 +27,7 @@ public:
   void pointer(int type,int id,float x,float y);   // type 0 down, 1 move, 2 up. x,y in framebuffer pixels
   void key(const std::string& k,bool down);
   const char* screenName() const;
-  void cineBegin(int w,int h); void setDbgCam(bool on,Vec3 c,Vec3 t,float f){dbgCam_=on;dbgC0_=c;dbgC1_=t;dbgFov_=f;} void cineJump(float t); float cineDuration(); bool cineAudio(std::vector<float>& out,int& rate);
+  void dbgMotion(int op,float a,float b); void cineBegin(int w,int h); void setDbgCam(bool on,Vec3 c,Vec3 t,float f){dbgCam_=on;dbgC0_=c;dbgC1_=t;dbgFov_=f;} void cineJump(float t); float cineDuration(); bool cineAudio(std::vector<float>& out,int& rate);
   // ---- Voice Studio (voiceui.cpp)
   std::function<void(const float*,int,int)> playAudio;   // set by the platform: play mono float PCM (data,count,rate)
   void textInput(const std::string& s); void keyCode(int c);   // c: 1 backspace, 2 return

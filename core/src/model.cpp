@@ -26,18 +26,18 @@ void Model::sample(int ai,float t,std::vector<TRS>& out) const{out=rest;if(ai<0|
     const float* a=&c.v[i0*comp];const float* b=&c.v[i1*comp];
     if(c.path==1){nlerp(a,b,f,k.r);}else{Vec3 v{a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f,a[2]+(b[2]-a[2])*f};if(c.path==0)k.t=v;else k.s=v;}}}
 
-void ModelInst::play(const std::string& name,float fade){if(!m||name==cur)return;int i=m->animIndex(name);if(i<0)return;
+void ModelInst::play(const std::string& name,float fade){if(!m||name==cur)return;int i=m->animIndex(name);if(i<0)return;if(treeI>=0){snap=lastPose;snapK=0;treeI=-1;}
   prev=a;pt=loco?phase:t;prevLoco=loco;a=i;t=0;phase=0;blend=prev<0?1.f:0.f;cur=name;loco=name=="Locomotion";(void)fade;
   int ci=i-m->builtin;if(ci>=0&&ci<(int)m->clips.size())loop=m->clips[ci].loop;else loop=!(name.rfind("die",0)==0||name=="mount"||name=="dismount"||name.rfind("attack",0)==0||name.rfind("jump",0)==0||name.rfind("hit",0)==0);}
-void ModelInst::update(float dt,float speed){lastDt=dt;needStep=true;if(!m||a<0)return;if(a>=(int)m->anims.size()){a=-1;cur.clear();return;}if(prev>=(int)m->anims.size())prev=-1;float d=m->anims[a].dur;float t0=t;
+void ModelInst::updateCore(float dt,float speed){lastDt=dt;needStep=true;if(!m||a<0)return;if(a>=(int)m->anims.size()){a=-1;cur.clear();return;}if(prev>=(int)m->anims.size())prev=-1;float d=m->anims[a].dur;float t0=t;
   if(loco){phase+=dt*speed/std::max(0.2f,m->locoCycle(param));phase-=std::floor(phase);}
   else{t+=dt*speed;if(loop){if(d>0)t=std::fmod(t,d);}else t=std::min(t,d);
     int ci=a-m->builtin;if(ci>=0&&ci<(int)m->clips.size()&&!m->clips[ci].events.empty()){for(auto& ev:m->clips[ci].events){bool hit=t>=t0?(ev.first>t0&&ev.first<=t):(ev.first>t0||ev.first<=t);if(hit&&dt*speed>0)fired.push_back(ev.second);}}}
   if(blend<1){blend=std::min(1.f,blend+dt/0.2f);if(prev>=0&&!prevLoco){float pd=m->anims[prev].dur;pt+=dt*speed;if(pd>0)pt=std::fmod(pt,pd);}}}
-void ModelInst::evaluate(){if(!m)return;if(a>=(int)m->anims.size()){a=-1;cur.clear();loco=false;}if(prev>=(int)m->anims.size())prev=-1;const Model& M=*m;std::vector<TRS> p;if(loco)M.sampleLoco(param,phase,p);else M.sample(a,t,p);
+void ModelInst::evaluate(){if(!m)return;if(a>=(int)m->anims.size()){a=-1;cur.clear();loco=false;}if(prev>=(int)m->anims.size())prev=-1;const Model& M=*m;std::vector<TRS> p;if(treeI>=0)M.sampleTree(treeI,param,treePh,p);else if(loco)M.sampleLoco(param,phase,p);else M.sample(a,t,p);
   if(blend<1&&prev>=0){std::vector<TRS> q;if(prevLoco)M.sampleLoco(param,pt,q);else M.sample(prev,pt,q);for(size_t i=0;i<p.size();i++){float k=blend;TRS& o=p[i];const TRS& s=q[i];
       o.t=s.t+(o.t-s.t)*k;o.s=s.s+(o.s-s.s)*k;float r[4];nlerp(s.r,o.r,k,r);for(int j=0;j<4;j++)o.r[j]=r[j];}}
-  post(p);size_t n=p.size();std::vector<Mat4> w(n);std::vector<char> done(n,0);
+  postBase(p);post(p);size_t n=p.size();std::vector<Mat4> w(n);std::vector<char> done(n,0);
   std::function<void(int)> go=[&](int i){if(done[i])return;int pa=M.parent[i];Mat4 l=toM(p[i]);if(pa>=0){go(pa);w[i]=w[pa]*l;}else w[i]=l;done[i]=1;};
   for(size_t i=0;i<n;i++)go((int)i);world=w;
   joints.resize(M.joints.size()*16);for(size_t j=0;j<M.joints.size();j++){Mat4 jm=w[M.joints[j]]*M.ibm[j];std::memcpy(&joints[j*16],jm.m,64);}}
@@ -175,7 +175,7 @@ void ik2(const Model& m,std::vector<TRS>& p,int end,Vec3 T){int b=m.parent[end];
 // ---- post-pose stage: gait boost, breathing, secondary motion, look-at, foot planting
 static void rotAdd(TRS& t,float rx,float ry,float rz){float q[4];qeuler({rx,ry,rz},q);float o[4];qmul(t.r,q,o);qnorm(o);for(int i=0;i<4;i++)t.r[i]=o[i];}
 static void amplifyRot(TRS& t,const TRS& rest,float k){float o[4];nlerp(rest.r,t.r,k,o);for(int i=0;i<4;i++)t.r[i]=o[i];}
-void ModelInst::post(std::vector<TRS>& p){if(!m||p.empty()||fxOff)return;const Model& M=*m;float dt=needStep?std::min(lastDt,0.05f):0;needStep=false;clock+=dt;size_t n=p.size();
+void ModelInst::post(std::vector<TRS>& p){if(!m||p.empty()||fxOff||rag)return;const Model& M=*m;float dt=needStep?std::min(lastDt,0.05f):0;needStep=false;clock+=dt;size_t n=p.size();
   auto find=[&](const char* nm){for(size_t i=0;i<n;i++)if(M.nodeName[i]==nm)return (int)i;return -1;};
   float cyc=loco?phase:(a>=0&&a<(int)M.anims.size()&&M.anims[a].dur>0?t/M.anims[a].dur:0);
   float g=0;if(loco)g=std::min(1.f,param/6.f);else if(cur=="run")g=1;else if(cur=="walk")g=0.5f;
