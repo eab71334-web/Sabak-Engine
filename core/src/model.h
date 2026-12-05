@@ -76,11 +76,13 @@ extern const HumanSlider kHumanSliders[24];
 bool humanAvailable();
 struct CharDef { std::string name="Character"; bool human=true; float ex[6]={0,0,0,0,0,0}; float hv[40]={0.85f,0.12f,0.5f,0.5f,0.5f,0,0,1,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f};   // hv[0..7]=gender,age,muscle,weight,-,african,asian,caucasian; hv[8+k]=detail sliders float ex[6]={0,0,0,0,0,0};   // expression sliders (not saved): smile, mouth, blink, brows up, angry, sad
   // Hair brush ("Painted" style): sparse density grid in model space (cell 4 mm). 0 = no hair, 1 = full density.
-  std::map<long long,float> hmap;
+  std::map<long long,float> hmap;   // value = 2*brushType + density(0..1)
   static long long hkey(int ix,int iy,int iz){return ((long long)(ix+512)<<20)|((long long)(iy+256)<<10)|(long long)(iz+512);}
-  float hairDensAt(float x,float y,float z) const{ if(hmap.empty())return 0.f; int ix=(int)std::floor(x/0.004f),iy=(int)std::floor(y/0.004f),iz=(int)std::floor(z/0.004f); float best=0.f;
-    for(int a=-1;a<=1;a++)for(int b=-1;b<=1;b++)for(int c=-1;c<=1;c++){auto it=hmap.find(hkey(ix+a,iy+b,iz+c));if(it!=hmap.end()){float w=(a==0&&b==0&&c==0)?1.f:((a*a+b*b+c*c)==1?0.85f:0.65f);best=std::max(best,it->second*w);}} return best;}
-  void hairDab(float x,float y,float z,float amt){ int ix=(int)std::floor(x/0.004f),iy=(int)std::floor(y/0.004f),iz=(int)std::floor(z/0.004f); float& v=hmap[hkey(ix,iy,iz)]; v=std::max(0.f,std::min(1.f,v+amt)); if(v<=0.001f)hmap.erase(hkey(ix,iy,iz)); }
+  static void hdec(float v,int& t,float& d){t=(int)std::floor(v*0.5f);d=v-2.f*t;}
+  float hairDensAt(float x,float y,float z,int* type=nullptr) const{ if(hmap.empty())return 0.f; int ix=(int)std::floor(x/0.004f),iy=(int)std::floor(y/0.004f),iz=(int)std::floor(z/0.004f); float best=0.f;int bt=0;
+    for(int a=-1;a<=1;a++)for(int b=-1;b<=1;b++)for(int c=-1;c<=1;c++){auto it=hmap.find(hkey(ix+a,iy+b,iz+c));if(it!=hmap.end()){int t;float d;hdec(it->second,t,d);float w=d*((a==0&&b==0&&c==0)?1.f:((a*a+b*b+c*c)==1?0.85f:0.65f));if(w>best){best=w;bt=t;}}} if(type)*type=bt; return best;}
+  void hairDab(float x,float y,float z,float amt,int type=0){ int ix=(int)std::floor(x/0.004f),iy=(int)std::floor(y/0.004f),iz=(int)std::floor(z/0.004f); long long k=hkey(ix,iy,iz);auto it=hmap.find(k);int t=type;float d=0.f;if(it!=hmap.end()){int t0;hdec(it->second,t0,d);t=amt>0?type:t0;}
+    d=std::max(0.f,std::min(1.f,d+amt)); if(d<=0.001f){if(it!=hmap.end())hmap.erase(k);}else hmap[k]=2.f*t+d; }
   bool hiRig=false; unsigned irisCol=0x4a2f1c; float xs[48]; float skinP[4]={0.f,0.f,1.f,0.5f}; CharDef(){for(float& v:xs)v=0.5f;}  /*xs=face-detail sliders; skinP=freckles,wrinkles,stubble,oil*/ std::vector<std::pair<std::string,float>> xt; float hairLen=1.f,hairDens=1.f,hairCurl=0.f,hairClump=0.3f,hairFrizz=1.f,browK=1.f; int beard=0;   // Hair Studio (not saved)
   float height=1.8f,build=0.5f,muscle=0.4f,head=0.5f,shoulder=0.5f; int hair=1,outfit=0; unsigned col[5]={0xd9a07a,0x3a2418,0x3b6fb6,0x2d3340,0x1c1c1c};   // colors: skin, hair, shirt, pants, shoes
   bool save(const std::string& path) const; bool load(const std::string& path); };
