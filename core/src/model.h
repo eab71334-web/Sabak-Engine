@@ -76,7 +76,7 @@ extern const HumanSlider kHumanSliders[24];
 bool humanAvailable();
 struct CharDef { std::string name="Character"; bool human=true; float ex[6]={0,0,0,0,0,0}; float hv[40]={0.85f,0.12f,0.5f,0.5f,0.5f,0,0,1,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f};   // hv[0..7]=gender,age,muscle,weight,-,african,asian,caucasian; hv[8+k]=detail sliders float ex[6]={0,0,0,0,0,0};   // expression sliders (not saved): smile, mouth, blink, brows up, angry, sad
   // Hair brush ("Painted" style): sparse density grid in model space (cell 4 mm). 0 = no hair, 1 = full density.
-  unsigned hairCol[8]={0,0,0,0,0,0,0,0};   // per brush type colour, 0 = character hair colour
+  unsigned hairCol[8]={0,0,0,0,0,0,0,0},hairCol2[8]={0,0,0,0,0,0,0,0};   // main + highlight colour per brush type;   // per brush type colour, 0 = character hair colour
   std::map<long long,float> hmap;   // value = 2*brushType + density(0..1)
   static long long hkey(int ix,int iy,int iz){return ((long long)(ix+512)<<20)|((long long)(iy+256)<<10)|(long long)(iz+512);}
   static void hdec(float v,int& t,float& d){t=(int)std::floor(v*0.5f);d=v-2.f*t;}

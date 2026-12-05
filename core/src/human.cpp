@@ -554,7 +554,8 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
    Vec3 hc0{((cd.col[1]>>16)&255)/255.f,((cd.col[1]>>8)&255)/255.f,(cd.col[1]&255)/255.f};
    static const float tm[3]={0.80f,1.0f,1.38f},am[3]={0.55f,0.85f,1.10f};
    for(int g=0;g<9;g++)addCards(strands[g],tipS[g],hc0*(tm[g%3]*am[g/3]),0.f,stripTex);
-   for(int t=0;t<8;t++){unsigned cc=cd.hairCol[t]?cd.hairCol[t]:cd.col[1];Vec3 hp{((cc>>16)&255)/255.f,((cc>>8)&255)/255.f,(cc&255)/255.f};for(int g=0;g<9;g++)addCards(pst[t][g],pTip[t][g],hp*(tm[g%3]*am[g/3]),0.f,stripTex);}
+   for(int t=0;t<8;t++){unsigned cc=cd.hairCol[t]?cd.hairCol[t]:cd.col[1];Vec3 hp{((cc>>16)&255)/255.f,((cc>>8)&255)/255.f,(cc&255)/255.f};Vec3 h2=hp;bool hi=cd.hairCol2[t]!=0;if(hi){unsigned c2=cd.hairCol2[t];h2=Vec3{((c2>>16)&255)/255.f,((c2>>8)&255)/255.f,(c2&255)/255.f};}
+     for(int g=0;g<9;g++){int tn=g%3;Vec3 b=hi?(tn==0?hp:tn==1?hp*0.65f+h2*0.35f:hp*0.15f+h2*0.85f):hp;float lum=b.x*0.30f+b.y*0.59f+b.z*0.11f;float fk=tm[tn]*am[g/3];float fl2=0.62f+0.38f*(fk-0.44f)/1.08f;float k=fk+(fl2-fk)*std::min(1.f,std::max(0.f,(lum-0.35f)/0.4f));addCards(pst[t][g],pTip[t][g],b*k,0.f,stripTex);}}
    addCards(cardsB,tipB,hc0*1.0f,0.f,0,17);addCards(beardS[0],tipBd[0],hc0*0.75f,0.f,stripTex,17);addCards(beardS[1],tipBd[1],hc0*1.05f,0.f,stripTex,17);}
   if(cd.hiRig){for(auto& mp:out.prims){if(mp.cv.empty()||mp.mat<0||mp.mat>=(int)out.mats.size())continue;int kd=out.mats[mp.mat].kind;if(kd==1||kd==2){subdividePrim(mp);mp.mesh=r.uploadSkin(mp.cv,mp.ci);}}}
   out.morphW.assign(mixes.size(),0.f);for(int k=0;k<6;k++)out.morphW[k]=cd.ex[k];out.applyMorphs(r);

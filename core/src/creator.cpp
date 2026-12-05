@@ -42,6 +42,10 @@ static const PS SLT[NPG][5]={{{"Height",-1},{"Gender",0},{"Age",1},{"Muscle",2},
 static const char* PG_N[NPG]={"Body","Ethnicity","Face","Nose & eyes","Mouth","Details","More","Match: Brow & Head","Match: Head & Eyes","Match: Eyes","Match: Nose","Match: Nose & Mouth","Match: Mouth","Match: Chin","Match: Cheeks & Ears","Match: Ears & Neck","Skin paint"};
 static float slotGet(const CharDef& d,int s){if(s>=200)return d.skinP[s-200];if(s>=100)return d.xs[s-100];return s==-1?(d.height-1.5f)/0.6f:d.hv[s];}
 static void slotSet(CharDef& d,int s,float t){if(s>=200){d.skinP[s-200]=t;return;}if(s>=100){d.xs[s-100]=t;return;}if(s==-1)d.height=1.5f+0.6f*t;else d.hv[s]=t;}
+
+static void hsv2rgb(float h,float s,float v,float& r,float& g,float& b){h=h-std::floor(h);float c=v*s,x=c*(1.f-std::fabs(std::fmod(h*6.f,2.f)-1.f)),m=v-c;int k=(int)(h*6.f)%6;float R=0,G=0,B=0;switch(k){case 0:R=c;G=x;break;case 1:R=x;G=c;break;case 2:G=c;B=x;break;case 3:G=x;B=c;break;case 4:R=x;B=c;break;default:R=c;B=x;}r=R+m;g=G+m;b=B+m;}
+static unsigned hsvPack(float h,float s,float v){float r,g,b;hsv2rgb(h,s,v,r,g,b);unsigned R=(unsigned)(std::min(1.f,r)*255.f+.5f),G=(unsigned)(std::min(1.f,g)*255.f+.5f),B=(unsigned)(std::min(1.f,b)*255.f+.5f);unsigned u=(R<<16)|(G<<8)|B;return u?u:0x010101u;}
+static void rgb2hsv(unsigned c,float* o){float r=((c>>16)&255)/255.f,g=((c>>8)&255)/255.f,b=(c&255)/255.f;float mx=std::max(r,std::max(g,b)),mn=std::min(r,std::min(g,b)),d=mx-mn;float h=0;if(d>1e-5f){if(mx==r)h=std::fmod((g-b)/d,6.f);else if(mx==g)h=(b-r)/d+2.f;else h=(r-g)/d+4.f;h/=6.f;if(h<0)h+=1.f;}o[0]=h;o[1]=mx<1e-5f?0.f:d/mx;o[2]=mx;}
 static const char* EX_N[6]={"Smile","Mouth open","Blink","Brows up","Angry","Sad"};
 
 static std::string charDir(const std::string& proj){return proj+"/characters";}
@@ -70,7 +74,11 @@ void App::crUpdate(float dt){if(!crEd_)return;crT_+=dt;if(crDirty_&&crT_>0.12f){
 
 bool App::crPointer(int type,int id,float px,float py){if(!crEd_)return false;float s=ui.s();float x=px/s,y=py/s;
   auto setFrom=[&](int i){int sl=SLT[crPage_][i].slot;if(sl==-2)return;float t=std::max(0.f,std::min(1.f,(x-18)/208.f));slotSet(cr_,sl,t);crDirty_=true;};
-  if(crBrush_){float vx=W_/s;bool inView=x>250&&x<vx-176&&y>44&&y<H_/s-140;
+  if(crBrush_){float by0=H_/s-58;auto colSet=[&](int i){float sx0=256+104+i*98.f;float t=std::max(0.f,std::min(1.f,(x-sx0)/84.f));crHSV_[i]=t;unsigned u=hsvPack(crHSV_[0],crHSV_[1],crHSV_[2]);(crHi_?cr_.hairCol2:cr_.hairCol)[crBrushT_]=u;};
+    if(type==0&&crColDrag_<0)for(int i=0;i<3;i++){float sx0=256+104+i*98.f;if(x>=sx0-6&&x<=sx0+90&&y>=by0-110&&y<=by0-86){crColDrag_=i;crColId_=id;colSet(i);return true;}}
+    if(type==1&&id==crColId_&&crColDrag_>=0){colSet(crColDrag_);return true;}
+    if(type==2&&id==crColId_&&crColDrag_>=0){crColDrag_=-1;crColId_=-1;crDirty_=true;crT_=1;return true;}
+    float vx=W_/s;bool inView=x>250&&x<vx-176&&y>44&&y<H_/s-176;
     if(type==0&&inView&&crBrushId_<0){crBrushId_=id;crPaint(px,py);return true;}
     if(type==1&&id==crBrushId_){crPaint(px,py);return true;}
     if(type==2&&id==crBrushId_){crBrushId_=-1;if(crPainted_){crPainted_=false;crDirty_=true;crT_=1;}return true;}}
@@ -90,8 +98,9 @@ void App::crTap(int id){Entity* e=crEntity();if(!e)return;std::string dir=cur_>=
   if(id==704){cr_.save(charDir(dir)+"/"+cr_.name+".char");int n=1;while(fs::exists(charDir(dir)+"/C"+std::to_string(n)+".char"))n++;CharDef d;d.name="C"+std::to_string(n);d.save(charDir(dir)+"/"+d.name+".char");crSwitch(d.name);toast("New character created");return;}
   if(id==705){if(names.size()>1){std::error_code ec;fs::remove(charDir(dir)+"/"+cr_.name+".char",ec);std::string old=cr_.name;names=charNames(dir);crSwitch(names[0]);toast("Deleted "+old);}else toast("Keep at least one character");return;}
   if(id==760){crBrush_=!crBrush_;if(crBrush_&&cr_.hair!=6){cr_.hair=6;crDirty_=true;crT_=1;}if(crBrush_&&ecDist_>=2.f){Model* m=modelFor(e->asset);Vec3 p=scene_.worldPos(e->id);float h=m?m->height:1.8f;ecTarget_={p.x,p.y+h*0.925f,p.z};ecDist_=0.75f;ecYaw_=0.f;ecPitch_=0.02f;}return;}
-  if(id>=780&&id<793){cr_.hairCol[crBrushT_]=id==780?0u:HAIR_P[id-781];crDirty_=true;crT_=1;return;}
-  if(id>=770&&id<778){crBrushT_=id-770;if(!crBrush_)crBrush_=true;return;}
+  if(id==794||id==795){crHi_=id==795;unsigned cc=(crHi_?cr_.hairCol2:cr_.hairCol)[crBrushT_];rgb2hsv(cc?cc:cr_.col[1],crHSV_);return;}
+  if(id>=780&&id<793){unsigned nc=id==780?0u:HAIR_P[id-781];(crHi_?cr_.hairCol2:cr_.hairCol)[crBrushT_]=nc;rgb2hsv(nc?nc:cr_.col[1],crHSV_);crDirty_=true;crT_=1;return;}
+  if(id>=770&&id<778){crBrushT_=id-770;{unsigned cc=(crHi_?cr_.hairCol2:cr_.hairCol)[crBrushT_];rgb2hsv(cc?cc:cr_.col[1],crHSV_);}if(!crBrush_)crBrush_=true;return;}
   if(id==761||id==762){crBrushR_=clampf(crBrushR_*(id==762?1.25f:0.8f),0.008f,0.07f);return;}
   if(id==763||id==764){cr_.hairLen=clampf(cr_.hairLen*(id==764?1.3f:0.77f),0.3f,3.f);crDirty_=true;crT_=1;return;}
   if(id==765){crErase_=!crErase_;return;}
@@ -129,8 +138,12 @@ void App::drawCreator(float W,float H){
     drawToolBtn(751,x+10,y+68,w-20,26,"Export GLB");drawToolBtn(752,x+10,y+98,w-20,26,"Save");drawToolBtn(753,x+10,y+128,w-20,26,"Randomize");}
   { float w=164,x=W-w-6,y=222,h=H-222-28;ui.shadow(x,y+2,w,h,5,10,Col::hex(0,0.35f));ui.rrect(x,y,w,h,5,BG1.with(0.96f),BG1.with(0.96f));ui.ring(x,y,w,h,5,1,LINE);ui.rrect(x+1,y+1,w-2,18,4,BG2,BG2);ui.text("EXPRESSION",x+12,y+5,10,TXT2,F_BOLD);drawToolBtn(754,x+w-58,y+2,54,16,ecDist_<2.f?"Body cam":"Face cam");
     for(int i=0;i<6;i++){float ry=243+i*20;ui.text(EX_N[i],x+10,ry+2,9.5f,TXT2,F_BOLD);float t=cr_.ex[i];ui.rrect(x+78,ry+7,w-90,5,2,BG0,BG0);ui.rrect(x+78,ry+7,(w-90)*t,5,2,ACC,ACC);ui.circle(x+78+(w-90)*t,ry+9.5f,6,WHITE,WHITE);}}
-  { static const char* BN[8]={"Short","Thick","Long","Woman","Curly","Dots","Spiky","Afro"};float bx=256,by=H-58;ui.rrect(bx-6,by-76,W-bx-182,106,5,BG1.with(0.94f),BG1.with(0.94f));ui.ring(bx-6,by-76,W-bx-182,106,5,1,LINE);
-    {unsigned cur=cr_.hairCol[crBrushT_];ui.text("Colour",bx,by-68,9.5f,TXT2,F_BOLD);for(int i=0;i<13;i++){float sx=bx+46+i*24.f,sy=by-72;btn(780+i,sx,sy,22,22);unsigned cc=i==0?cr_.col[1]:HAIR_P[i-1];bool on=i==0?cur==0:cur==HAIR_P[i-1];ui.rrect(sx,sy,22,22,3,Col::hex(cc),Col::hex(cc));ui.ring(sx,sy,22,22,3,on?2.f:1.f,on?WHITE:LINE);if(i==0)ui.text("A",sx+11,sy+5,10,WHITE,F_BOLD,1);}}
+  { static const char* BN[8]={"Short","Thick","Long","Woman","Curly","Dots","Spiky","Afro"};float bx=256,by=H-58;ui.rrect(bx-6,by-112,W-bx-182,142,5,BG1.with(0.94f),BG1.with(0.94f));ui.ring(bx-6,by-112,W-bx-182,142,5,1,LINE);
+    drawToolBtn(794,bx,by-108,48,22,"Main",!crHi_);drawToolBtn(795,bx+50,by-108,48,22,"Light",crHi_);
+    {static const char* HL[3]={"H","S","V"};unsigned tcur=(crHi_?cr_.hairCol2:cr_.hairCol)[crBrushT_];for(int i=0;i<3;i++){float sx0=bx+104+i*98.f;ui.text(HL[i],sx0-9,by-104,9.5f,TXT2,F_BOLD);
+        for(int k=0;k<14;k++){float t0=k/14.f;float r,g,b;if(i==0)hsv2rgb(t0,1.f,1.f,r,g,b);else if(i==1)hsv2rgb(crHSV_[0],t0,std::max(0.35f,crHSV_[2]),r,g,b);else hsv2rgb(crHSV_[0],crHSV_[1],t0,r,g,b);Col cc{r,g,b,1.f};ui.rrect(sx0+k*6.f,by-100,6.2f,9,0,cc,cc);}
+        float tv=crHSV_[i];ui.circle(sx0+84*tv,by-95.5f,6,WHITE,WHITE);}(void)tcur;}
+    {unsigned cur=(crHi_?cr_.hairCol2:cr_.hairCol)[crBrushT_];ui.text(crHi_?"Light":"Colour",bx,by-68,9.5f,TXT2,F_BOLD);for(int i=0;i<13;i++){float sx=bx+46+i*24.f,sy=by-72;btn(780+i,sx,sy,22,22);unsigned cc=i==0?(crHi_?0x555555u:cr_.col[1]):HAIR_P[i-1];bool on=i==0?cur==0:cur==HAIR_P[i-1];ui.rrect(sx,sy,22,22,3,Col::hex(cc),Col::hex(cc));ui.ring(sx,sy,22,22,3,on?2.f:1.f,on?WHITE:LINE);if(i==0)ui.text("A",sx+11,sy+5,10,WHITE,F_BOLD,1);}}
     for(int i=0;i<8;i++)drawToolBtn(770+i,bx+i*52,by-36,50,26,BN[i],crBrushT_==i);
     drawToolBtn(760,bx,by,92,26,crBrush_?"Brush: ON":"Hair brush",crBrush_);drawToolBtn(761,bx+98,by,34,26,"Sz -");drawToolBtn(762,bx+134,by,34,26,"Sz +");drawToolBtn(763,bx+174,by,34,26,"Ln -");drawToolBtn(764,bx+210,by,34,26,"Ln +");drawToolBtn(765,bx+250,by,56,26,"Erase",crErase_);drawToolBtn(766,bx+312,by,50,26,"Clear");
     if(crBrush_)ui.text("Drag on the head to grow hair. Go over the same spot again = thicker.",bx+370,by+8,9.5f,TXT3);}
