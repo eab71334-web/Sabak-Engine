@@ -43,7 +43,7 @@ void ModelInst::evaluate(){if(!m)return;if(a>=(int)m->anims.size()){a=-1;cur.cle
   joints.resize(M.joints.size()*16);for(size_t j=0;j<M.joints.size();j++){Mat4 jm=w[M.joints[j]]*M.ibm[j];std::memcpy(&joints[j*16],jm.m,64);}}
 
 static void addLoco(Model& m){if(m.animIndex("idle")>=0&&m.animIndex("walk")>=0&&m.animIndex("run")>=0&&m.animIndex("Locomotion")<0){Anim a;a.name="Locomotion";a.dur=1;m.anims.push_back(a);}}
-static bool loadFbx(Renderer& r,const std::string& path,float targetHeight,Model& out);
+static bool loadFbx(Renderer& r,const std::string& path,float targetHeight,Model& out);static bool loadBvh(const std::string& path,Model& out);
 
 // ---- auto-rig: static (unskinned) glTF gets a humanoid skeleton (hero naming) and distance-based skin weights
 static float segDist(const float* p,const float* a,const float* b){float ab[3]={b[0]-a[0],b[1]-a[1],b[2]-a[2]},ap[3]={p[0]-a[0],p[1]-a[1],p[2]-a[2]};float l=ab[0]*ab[0]+ab[1]*ab[1]+ab[2]*ab[2];float t=l>1e-9f?(ap[0]*ab[0]+ap[1]*ab[1]+ap[2]*ab[2])/l:0;t=std::max(0.f,std::min(1.f,t));float d[3]={ap[0]-ab[0]*t,ap[1]-ab[1]*t,ap[2]-ab[2]*t};return std::sqrt(d[0]*d[0]+d[1]*d[1]+d[2]*d[2]);}
@@ -91,7 +91,7 @@ bool rigStatic(Renderer& r,std::vector<RigPrim>& ps,Model& out,float targetHeigh
   out.fit=targetHeight/H;out.foot=y0;out.height=targetHeight;out.radius=std::max(0.5f,rad*out.fit);out.autoRig=true;
   Anim lo;lo.name="Locomotion";lo.dur=1;out.anims.push_back(lo);out.builtin=(int)out.anims.size();return true;}
 bool loadModel(Renderer& r,const std::string& name,float targetHeight,Model& out){
-  if(name.size()>4){std::string x=name.substr(name.size()-4);for(char& ch:x)ch=(char)tolower(ch);if(x==".fbx")return loadFbx(r,name,targetHeight,out);}
+  if(name.size()>4){std::string x=name.substr(name.size()-4);for(char& ch:x)ch=(char)tolower(ch);if(x==".fbx")return loadFbx(r,name,targetHeight,out);if(x==".bvh")return loadBvh(name,out);}
   std::string path=name;size_t sl=path.find_last_of("/\\");std::string base=sl==std::string::npos?".":path.substr(0,sl);cgltf_options opt{};cgltf_data* d=nullptr;
   if(cgltf_parse_file(&opt,path.c_str(),&d)!=cgltf_result_success)return false;
   if(cgltf_load_buffers(&opt,d,path.c_str())!=cgltf_result_success){cgltf_free(d);return false;}
@@ -278,7 +278,7 @@ int Model::retargetFrom(const Model& src,int& mapped,bool lib){mapped=0;std::map
   auto worldQ=[&](const Model& m,const std::vector<TRS>& p,std::vector<std::array<float,4>>& w){size_t n=p.size();w.assign(n,{0,0,0,1});std::vector<char> dn(n,0);std::function<void(int)> go=[&](int i){if(dn[i])return;int pa=m.parent[i];std::array<float,4> l{p[i].r[0],p[i].r[1],p[i].r[2],p[i].r[3]};if(pa>=0){go(pa);qmul(w[pa].data(),l.data(),w[i].data());}else w[i]=l;dn[i]=1;};for(size_t i=0;i<n;i++)go((int)i);};
   std::vector<std::array<float,4>> sRest,dRest;worldQ(src,src.rest,sRest);worldQ(*this,rest,dRest);
   float sH=src.height/std::max(1e-4f,src.fit),dH=height/std::max(1e-4f,fit),ratio=dH/std::max(1e-4f,sH);int hips=-1;for(size_t i=0;i<nn;i++)if(roleOf(nodeName[i])=="hips")hips=(int)i;
-  int added=0;for(size_t ai=0;ai<(lib?(size_t)src.builtin:src.anims.size());ai++){const Anim& sa=src.anims[ai];if(sa.dur<=0||sa.name=="Locomotion")continue;ClipDef d;d.name=uniqueClipName(sa.name.substr(sa.name.find('|')==std::string::npos?0:sa.name.find('|')+1));d.dur=sa.dur;d.raw=true;d.lib=lib;
+  int added=0;for(size_t ai=0;ai<(lib&&src.builtin>0?(size_t)src.builtin:src.anims.size());ai++){const Anim& sa=src.anims[ai];if(sa.dur<=0||sa.name=="Locomotion")continue;ClipDef d;d.name=uniqueClipName(sa.name.substr(sa.name.find('|')==std::string::npos?0:sa.name.find('|')+1));d.dur=sa.dur;d.raw=true;d.lib=lib;
     Anim out;out.name=d.name;out.dur=sa.dur;int fr=(int)std::ceil(sa.dur*30)+1;std::vector<AnimChannel> cr(nn),ct(nn);for(size_t i=0;i<nn;i++){cr[i].node=ct[i].node=(int)i;cr[i].path=1;ct[i].path=0;}
     std::vector<TRS> sp;std::vector<std::array<float,4>> sw;std::vector<std::array<float,4>> dw(nn);
     for(int k=0;k<fr;k++){float t=std::min(sa.dur,k/30.0f);src.sample((int)ai,t,sp);worldQ(src,sp,sw);std::vector<char> dn(nn,0);std::vector<TRS> o=rest;
@@ -294,6 +294,42 @@ int Model::retargetFrom(const Model& src,int& mapped,bool lib){mapped=0;std::map
   return added;}
 
 static Mat4 fm(const ufbx_matrix& u){Mat4 r=Mat4::identity();for(int c=0;c<4;c++){r.m[c*4]=(float)u.cols[c].x;r.m[c*4+1]=(float)u.cols[c].y;r.m[c*4+2]=(float)u.cols[c].z;}return r;}
+
+// ---- BVH motion capture import (skeleton + one clip); retargeted onto characters through Model::retargetFrom
+static bool loadBvh(const std::string& path,Model& out){
+  std::ifstream f(path);if(!f)return false;std::stringstream ss;ss<<f.rdbuf();std::string txt=ss.str();std::istringstream is(txt);std::string tok;
+  struct J{std::string name;int par;float off[3];std::vector<int> ch;};std::vector<J> js;std::vector<int> stack;
+  is>>tok;if(tok!="HIERARCHY")return false;int frames=0;float ft=1.f/30.f;bool inEnd=false;int cur=-1;int endDepth=0;
+  while(is>>tok){
+    if(tok=="ROOT"||tok=="JOINT"){J j;is>>j.name;j.par=stack.empty()?-1:stack.back();j.off[0]=j.off[1]=j.off[2]=0;js.push_back(j);cur=(int)js.size()-1;}
+    else if(tok=="End"){is>>tok;inEnd=true;}
+    else if(tok=="{"){if(inEnd)endDepth++;else stack.push_back(cur);}
+    else if(tok=="}"){if(inEnd){endDepth--;if(endDepth<=0)inEnd=false;}else{stack.pop_back();cur=stack.empty()?-1:stack.back();}}
+    else if(tok=="OFFSET"){float a,b,c;is>>a>>b>>c;if(!inEnd&&cur>=0){js[cur].off[0]=a;js[cur].off[1]=b;js[cur].off[2]=c;}}
+    else if(tok=="CHANNELS"){int n;is>>n;for(int i=0;i<n;i++){std::string c;is>>c;int code=-1;if(c=="Xposition")code=0;else if(c=="Yposition")code=1;else if(c=="Zposition")code=2;else if(c=="Xrotation")code=3;else if(c=="Yrotation")code=4;else if(c=="Zrotation")code=5;if(cur>=0)js[cur].ch.push_back(code);}}
+    else if(tok=="MOTION"){break;}
+  }
+  std::string t2;is>>t2;if(t2!="Frames:")return false;is>>frames;is>>t2>>t2;is>>ft;   // "Frame" "Time:" value
+  size_t nj=js.size();if(nj<5||frames<2)return false;int nch=0;for(auto& j:js)nch+=(int)j.ch.size();
+  // scale to metres: rest-pose height (foot to head) -> 1.75 m
+  std::vector<std::array<float,3>> wp(nj);for(size_t i=0;i<nj;i++){int p=js[i].par;for(int k=0;k<3;k++)wp[i][k]=js[i].off[k]+(p>=0?wp[p][k]:0.f);}
+  float mn=1e9f,mx=-1e9f;for(auto& w:wp){mn=std::min(mn,w[1]);mx=std::max(mx,w[1]);}float hgt=std::max(1e-3f,mx-mn)*1.07f;float sc=1.75f/hgt;
+  out=Model();size_t sl=path.find_last_of("/\\");out.name=path.substr(sl==std::string::npos?0:sl+1);
+  out.parent.resize(nj);out.nodeName.resize(nj);out.rest.resize(nj);
+  for(size_t i=0;i<nj;i++){out.parent[i]=js[i].par;out.nodeName[i]=js[i].name;TRS t;t.t={js[i].off[0]*sc,js[i].off[1]*sc,js[i].off[2]*sc};out.rest[i]=t;}
+  Anim an;an.name=out.name.substr(0,out.name.find_last_of('.'));an.dur=(frames-1)*ft;
+  std::vector<AnimChannel> rc(nj);for(size_t i=0;i<nj;i++){rc[i].node=(int)i;rc[i].path=1;rc[i].t.resize(frames);rc[i].v.resize(frames*4);}
+  AnimChannel tc;tc.node=0;tc.path=0;tc.t.resize(frames);tc.v.resize(frames*3);
+  int root=0;for(size_t i=0;i<nj;i++)if(js[i].par<0){root=(int)i;break;}tc.node=root;
+  auto rotQ=[](int axis,float deg,float* q){float h=deg*0.0087266463f,s=std::sin(h),c=std::cos(h);q[0]=q[1]=q[2]=0;q[3]=c;q[axis]=s;};
+  for(int fr=0;fr<frames;fr++){
+    for(size_t i=0;i<nj;i++){float q[4]={0,0,0,1};float p[3]={js[i].off[0],js[i].off[1],js[i].off[2]};bool hasP=false;
+      for(int code:js[i].ch){float v;is>>v;if(code<0)continue;if(code<3){p[code]=v;hasP=true;}else{float a[4],o[4];rotQ(code-3,v,a);qmul(q,a,o);for(int k=0;k<4;k++)q[k]=o[k];}}
+      if(fr>0){float* pq=&rc[i].v[(fr-1)*4];if(pq[0]*q[0]+pq[1]*q[1]+pq[2]*q[2]+pq[3]*q[3]<0)for(int k=0;k<4;k++)q[k]=-q[k];}
+      rc[i].t[fr]=fr*ft;for(int k=0;k<4;k++)rc[i].v[fr*4+k]=q[k];
+      if((int)i==root){tc.t[fr]=fr*ft;(void)hasP;tc.v[fr*3]=p[0]*sc;tc.v[fr*3+1]=p[1]*sc;tc.v[fr*3+2]=p[2]*sc;}}}
+  an.ch.push_back(std::move(tc));for(size_t i=0;i<nj;i++)an.ch.push_back(std::move(rc[i]));
+  out.anims.push_back(std::move(an));out.builtin=0;out.fit=1.f;out.foot=0.f;out.height=1.75f;out.radius=1.f;return true;}
 static bool loadFbx(Renderer& r,const std::string& path,float targetHeight,Model& out){
   ufbx_load_opts o{};o.target_axes=ufbx_axes_right_handed_y_up;o.target_unit_meters=1.0f;o.space_conversion=UFBX_SPACE_CONVERSION_ADJUST_TRANSFORMS;o.generate_missing_normals=true;
   ufbx_error err;ufbx_scene* sc=ufbx_load_file(path.c_str(),&o,&err);if(!sc)return false;

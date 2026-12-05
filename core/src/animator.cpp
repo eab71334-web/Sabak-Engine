@@ -111,7 +111,9 @@ void App::animTap(int id){Entity* e=scene_.get(sel_);Model* m=aeModel();if(!e||!
   else if(id==130)aeScroll_=std::max(0.f,aeScroll_-3);else if(id==131)aeScroll_=std::min((float)std::max(0,(int)m->joints.size()-10),aeScroll_+3);
   else if(id==132){if(ClipDef* c=editable()){auto& ks=c->keys[boneNode()];int k=keyIndexNear(ks,aeT_);if(k>=0){aePush();ks.erase(ks.begin()+k);if(ks.empty())c->keys.erase(boneNode());m->bakeClip(aeClip_);toast("Key deleted");}else toast("No key at this time");}}
   else if(id==133){if(ClipDef* c=editable()){aePush();c->keys.erase(boneNode());m->bakeClip(aeClip_);toast("Bone reset");}}
-  else if(id==134){aeImp_=!aeImp_;if(aeImp_){aeFiles_.clear();namespace fs=std::filesystem;std::error_code ec;std::string d=data_+"/Models";if(fs::is_directory(d,ec))for(auto& f:fs::directory_iterator(d,ec)){std::string x=f.path().extension().string();for(char& ch:x)ch=(char)tolower(ch);if(x==".glb"||x==".gltf"||x==".fbx")aeFiles_.push_back(f.path().string());}std::sort(aeFiles_.begin(),aeFiles_.end());}}
+  else if(id==134){aeImp_=!aeImp_;if(aeImp_){aeFiles_.clear();namespace fs=std::filesystem;std::error_code ec;std::string d=data_+"/Models";if(fs::is_directory(d,ec))for(auto& f:fs::directory_iterator(d,ec)){std::string x=f.path().extension().string();for(char& ch:x)ch=(char)tolower(ch);if(x==".glb"||x==".gltf"||x==".fbx"||x==".bvh")aeFiles_.push_back(f.path().string());}std::sort(aeFiles_.begin(),aeFiles_.end());std::vector<std::string> lib;std::string md=g_assetDir+"/mocap";if(fs::is_directory(md,ec))for(auto& f:fs::directory_iterator(md,ec))if(f.path().extension()==".bvh")lib.push_back(f.path().string());std::sort(lib.begin(),lib.end());aeFiles_.insert(aeFiles_.begin(),lib.begin(),lib.end());aeFilePg_=0;}}
+  else if(id==607){aeFilePg_=std::max(0,aeFilePg_-1);}
+  else if(id==608){if((aeFilePg_+1)*6<(int)aeFiles_.size())aeFilePg_++;}
   else if(id==135){if(cur_>=0&&cur_<(int)projects_.size()){m->saveClips(projects_[cur_].dir+"/anims",aeId());m->saveSM(projects_[cur_].dir+"/anims",aeId());toast("Animations saved");}}
   else if(id==149){}
   // ---- tools
@@ -134,7 +136,7 @@ void App::animTap(int id){Entity* e=scene_.get(sel_);Model* m=aeModel();if(!e||!
   else if(id==182||id==183){if(ClipDef* c=editable()){aePush();std::vector<std::string> names{""};for(auto& a:m->anims)if(a.name!=c->name&&a.name!="Locomotion")names.push_back(a.name);size_t i=0;for(;i<names.size();i++)if(names[i]==c->overlay)break;if(i==names.size())i=0;i=(i+(id==183?1:names.size()-1))%names.size();c->overlay=names[i];m->bakeClip(aeClip_);}}
   else if(id==184||id==185){if(ClipDef* c=editable()){aePush();c->mask=(c->mask+(id==185?1:2))%3;m->bakeClip(aeClip_);}}
   else if(id==186||id==187){if(ClipDef* c=editable()){aePush();c->weight=clampf(c->weight+(id==187?0.1f:-0.1f),0,1);m->bakeClip(aeClip_);}}
-  else if(id>=600&&id<606){int i=id-600;if(i<(int)aeFiles_.size()){Model src;float h=m->height;if(loadModel(*r_,aeFiles_[i],h,src)){int mapped=0;int n=m->retargetFrom(src,mapped);
+  else if(id>=600&&id<606){int i=id-600+aeFilePg_*6;if(i<(int)aeFiles_.size()){Model src;float h=m->height;if(loadModel(*r_,aeFiles_[i],h,src)){int mapped=0;int n=m->retargetFrom(src,mapped,aeFiles_[i].find("/mocap/")!=std::string::npos);
         if(n>0){selClip((int)m->clips.size()-n);toast("Imported "+std::to_string(n)+" animations ("+std::to_string(mapped)+" bones matched)");if(cur_>=0&&cur_<(int)projects_.size())m->saveClips(projects_[cur_].dir+"/anims",aeId());}
         else toast(src.anims.empty()?"That file has no animations":"Skeleton does not match this character");}else toast("Could not read that file");aeImp_=false;}}
   else if(id>=640&&id<660){aeBone_=(int)aeScroll_+(id-640);}
@@ -219,7 +221,8 @@ void App::drawAnimator(float W,float H){Model* m=aeModel();Entity* e=scene_.get(
   if(aeImp_){float x=W-236-260,y=H-28-TL_H-12-24-24*6;float w=250,h=24+24*6+8;ui.shadow(x,y+2,w,h,5,14,Col::hex(0,0.5f));ui.rrect(x,y,w,h,5,BG1.with(0.98f),BG1.with(0.98f));ui.ring(x,y,w,h,5,1,LINE2);
     ui.rrect(x+1,y+1,w-2,22,4,BG2,BG2);ui.text("IMPORT ANIMATIONS FROM FILE",x+10,y+6,10,TXT2,F_BOLD);
     if(aeFiles_.empty()){ui.text("Put .fbx / .glb files in",x+12,y+36,11,TXT3);ui.text("Files > SabakEngine > Models",x+12,y+54,11,TXT3);}
-    for(int i=0;i<6&&i<(int)aeFiles_.size();i++){float ry=y+26+i*24;btn(600+i,x+4,ry,w-8,22);if(pressOf(600+i)>0.1f)ui.rrect(x+4,ry,w-8,22,3,ACC.with(0.35f),ACC.with(0.35f));std::string nm=aeFiles_[i];size_t sl=nm.find_last_of('/');if(sl!=std::string::npos)nm=nm.substr(sl+1);if(nm.size()>28)nm=nm.substr(0,27)+"..";ui.text(nm,x+12,ry+5,11.5f,TXT);}}
+    for(int i=0;i<6&&aeFilePg_*6+i<(int)aeFiles_.size();i++){float ry=y+26+i*24;btn(600+i,x+4,ry,w-70,22);if(pressOf(600+i)>0.1f)ui.rrect(x+4,ry,w-70,22,3,ACC.with(0.35f),ACC.with(0.35f));std::string nm=aeFiles_[aeFilePg_*6+i];size_t sl=nm.find_last_of('/');if(sl!=std::string::npos)nm=nm.substr(sl+1);if(nm.size()>22)nm=nm.substr(0,21)+"..";ui.text(nm,x+12,ry+5,11.5f,TXT);}
+    {int pages=((int)aeFiles_.size()+5)/6;btn(607,x+w-60,y+26,26,60);btn(608,x+w-32,y+26,26,60);ui.rrect(x+w-60,y+26,26,60,3,BG3,BG3);ui.rrect(x+w-32,y+26,26,60,3,BG3,BG3);ui.text("<",x+w-47,y+48,14,TXT2,F_BOLD,1);ui.text(">",x+w-19,y+48,14,TXT2,F_BOLD,1);char b[24];std::snprintf(b,sizeof b,"%d/%d",aeFilePg_+1,std::max(1,pages));ui.text(b,x+w-33,y+100,10,TXT3,F_BOLD,1);}}
   // status bar
   ui.rrect(0,H-22,W,22,0,BG1.with(0.97f),BG1.with(0.97f));ui.rrect(0,H-22,W,1,0,LINE,LINE);
   { char b[96];std::snprintf(b,sizeof b,"Time %.2fs   |   Bone %s   |   %s",aeT_,m->nodeName[bone].c_str(),c?c->name.c_str():"no clip");ui.text(b,12,H-17,10,TXT3);ui.text("Drag a joint on the character   Drag empty space to orbit   Drag the timeline to scrub",W-12,H-17,10,TXT3,F_REG,2);}
