@@ -182,7 +182,7 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
         float base=cd.hair>=5?0.0016f:cd.hair==3?0.0025f:cd.hair==2?0.007f:0.0035f;float top=sstep((s.p[1]-eyeY)/0.12f);return std::max(0.0022f,(base*(0.5f+0.5f*top)+(cd.hair==3||cd.hair>=5?0.f:cl))*(0.5f+0.5f*w));},hair);}
   for(int sd=0;sd<2;sd++){Vec3 e=sd?eR:eL;float sgn=sd?-1.f:1.f;patchF([&](const SkinVertex& s,const std::string&){float dx=(s.p[0]-e.x)*sgn;float dy=s.p[1]-e.y-0.026f-0.005f*std::max(0.f,1.f-std::fabs(dx+0.002f)/0.026f)-0.003f*std::max(0.f,-dx/0.026f);if(s.p[2]<e.z+0.004f)return -1.f;float u=dx/0.027f,v=dy/(0.0068f*(1.f-0.40f*std::max(0.f,u)));float q=1.f-(u*u+v*v);(void)q;return -1.f;},[&](const SkinVertex&,float w){return 0.0010f+0.0014f*std::min(1.f,w*2.f);},brow);}
   // ---- realistic hair + brows: strand cards (alpha-cut strand texture, Kajiya-Kay shading, sway morphs)
-  Mb cardsU,cardsO[3],cardsF,cardsB,strands[9];std::vector<float> tipU,tipO[3],tipF,tipB,tipS[9];
+  Mb pst[8][9];std::vector<float> pTip[8][9];Mb cardsU,cardsO[3],cardsF,cardsB,strands[9];std::vector<float> tipU,tipO[3],tipF,tipB,tipS[9];
   struct V3{float x,y,z;};
   auto vsub=[](V3 a,V3 b){return V3{a.x-b.x,a.y-b.y,a.z-b.z};};auto vadd=[](V3 a,V3 b){return V3{a.x+b.x,a.y+b.y,a.z+b.z};};auto vmul=[](V3 a,float s){return V3{a.x*s,a.y*s,a.z*s};};
   auto vdot=[](V3 a,V3 b){return a.x*b.x+a.y*b.y+a.z*b.z;};auto vcr=[](V3 a,V3 b){return V3{a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};};
@@ -256,7 +256,7 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
   // ---- painted hair (Hair brush): per-region brush types, strands grown only where painted
   if(cd.hair==6&&!hair.idx.empty()){
     struct BT{float len,lv,wid,grav,curl,frz,up,dens;int K;};
-    static const BT bt[8]={{0.012f,0.3f,0.00135f,0.05f,0.f,0.0016f,0.5f,1.0f,4},{0.030f,0.3f,0.00175f,0.20f,0.f,0.0020f,0.6f,1.6f,5},{0.120f,0.25f,0.0016f,0.80f,0.1f,0.0030f,0.3f,0.5f,9},{0.260f,0.15f,0.0015f,1.00f,0.35f,0.0020f,0.25f,0.45f,12},
+    static const BT bt[8]={{0.012f,0.3f,0.00135f,0.05f,0.f,0.0016f,0.5f,1.0f,4},{0.030f,0.3f,0.00175f,0.20f,0.f,0.0020f,0.6f,1.6f,5},{0.120f,0.25f,0.0016f,0.80f,0.1f,0.0030f,0.3f,0.5f,9},{0.260f,0.10f,0.0016f,1.00f,0.30f,0.0007f,0.10f,0.75f,12},
       {0.060f,0.3f,0.0016f,0.30f,1.0f,0.0035f,0.7f,0.9f,7},{0.0045f,0.4f,0.0010f,0.0f,0.f,0.0008f,0.9f,0.20f,3},{0.035f,0.4f,0.0014f,0.0f,0.f,0.0020f,1.6f,1.2f,4},{0.075f,0.2f,0.0020f,0.10f,1.0f,0.0050f,1.8f,1.0f,6}};
     std::vector<float> cum;std::vector<int> triIdx;float tot=0;
     for(size_t i=0;i+2<hair.idx.size();i+=3){const SkinVertex &a=hair.v[hair.idx[i]],&b=hair.v[hair.idx[i+1]],&c=hair.v[hair.idx[i+2]];
@@ -274,7 +274,7 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
       if(bv){float sdv=(np.x-bv->p[0])*bv->n[0]+(np.y-bv->p[1])*bv->n[1]+(np.z-bv->p[2])*bv->n[2];if(sdv<mg){float k=mg-sdv;np.x+=bv->n[0]*k;np.y+=bv->n[1]*k;np.z+=bv->n[2]*k;}}return np;};
     struct Guide{V3 root,Nn;std::vector<V3> path;};std::vector<Guide> guides[8];
     int cnt[8]={0};for(int n=0;n<3000;n++){V3 P,Nn;samp(P,Nn);int t=0;float dn=cd.hairDensAt(P.x,P.y,P.z,&t);if(dn>0.02f)cnt[std::min(7,t)]++;}
-    for(int t=0;t<8;t++){if(cnt[t]<8)continue;const BT& B=bt[t];bool lg=B.len*cd.hairLen>0.05f;int NG=lg?150:260;
+    for(int t=0;t<8;t++){if(cnt[t]<8)continue;const BT& B=bt[t];bool lg=B.len*cd.hairLen>0.05f;int NG=lg?(t==3?260:150):260;
       for(int n=0,tries=0;n<NG&&tries<NG*30;tries++){V3 P,Nn;samp(P,Nn);int tt=0;float dn=cd.hairDensAt(P.x,P.y,P.z,&tt);if(dn<0.02f||tt!=t)continue;n++;
         float len=B.len*(1.f+B.lv*(rnd()-0.5f))*cd.hairLen;V3 fl=vsub(P,crown);fl=vsub(fl,vmul(Nn,vdot(fl,Nn)));fl=vnorm(fl);
         float gk=std::min(1.f,B.grav);V3 d=vnorm(vadd(vmul(Nn,B.up),vmul(fl,0.9f-0.6f*gk)));Guide G;G.root=vadd(P,vmul(Nn,0.0012f));G.Nn=Nn;G.path.resize(B.K);G.path[0]=G.root;float seg=len/(B.K-1);float curl=(rnd()-0.5f)*0.10f*(1.f+2.f*B.curl);
@@ -285,17 +285,17 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
     for(int n=0;n<NCH;n++){V3 P,Nn;samp(P,Nn);int t=0;float dn=cd.hairDensAt(P.x,P.y,P.z,&t);t=std::min(7,t);if(dn<0.02f||guides[t].empty())continue;const BT& B=bt[t];
       float pr=std::min(1.f,dn*B.dens*(B.K>=9?0.4f:1.f));if(rnd()>pr)continue;
       const auto& GV=guides[t];int gi=0;float bd=1e9f;for(int q=0;q<(int)GV.size();q++){V3 dv=vsub(GV[q].root,P);float dd=vdot(dv,dv);if(dd<bd){bd=dd;gi=q;}}
-      const Guide& G=GV[gi];float rd=rnd();int depth=rd<0.30f?0:(rd<0.65f?1:2);float lenS=(depth==0?0.62f:depth==1?0.88f:1.08f)*(0.90f+0.2f*rnd());
+      const Guide& G=GV[gi];float rd=rnd();int depth=rd<0.30f?0:(rd<0.65f?1:2);float lenS=t==3?(0.78f+0.10f*depth)*(0.97f+0.06f*rnd()):(depth==0?0.62f:depth==1?0.88f:1.08f)*(0.90f+0.2f*rnd());
       float tr=rnd();int tint=tr<0.30f?0:(tr<0.85f?1:2);int grp=depth*3+tint;bool lg=B.len*cd.hairLen>0.05f;
-      V3 off=vsub(P,G.root);float clump=(0.75f+(0.08f-0.75f)*cd.hairClump)*(0.8f+0.4f*rnd());int K=B.K;
-      std::vector<V3> path(K),on(K);float frz=B.frz*cd.hairFrizz;float ph=rnd()*6.28f,ph2=rnd()*6.28f;float curlA=B.curl>0.f?(0.0030f+0.0050f*B.curl)*(0.6f+0.8f*rnd()):0.f;float cf=14.f+10.f*B.curl;
+      V3 off=vsub(P,G.root);float clump=t==3?0.22f*(0.8f+0.4f*rnd()):(0.75f+(0.08f-0.75f)*cd.hairClump)*(0.8f+0.4f*rnd());int K=B.K;
+      std::vector<V3> path(K),on(K);float frz=(t==3?0.0007f:B.frz)*cd.hairFrizz;float ph=rnd()*6.28f,ph2=rnd()*6.28f;float curlA=B.curl>0.f?(0.0030f+0.0050f*B.curl)*(0.6f+0.8f*rnd()):0.f;float cf=14.f+10.f*B.curl;
       for(int i=0;i<K;i++){float f=(float)i/(K-1);V3 gp=vadd(G.root,vmul(vsub(G.path[i],G.root),lenS));
         float oFac=1.f-(1.f-clump)*std::pow(f,0.8f);V3 q=vadd(gp,vmul(off,oFac));
         q=vadd(q,V3{frz*f*std::sin(ph+f*7.f)+curlA*f*std::sin(f*cf+ph2),frz*f*std::sin(ph2+f*5.f),frz*f*std::cos(ph+f*6.f)+curlA*f*std::cos(f*cf+ph2)});
         path[i]=keep(q,lg,lg?0.0035f+0.0010f*depth:0.0012f+0.0008f*depth);}
       path[0]=vadd(P,vmul(Nn,0.0008f+0.0012f*depth));
       for(int i=0;i<K;i++)on[i]=vnorm(vsub(path[i],hc));
-      buildCard(strands[grp],tipS[grp],path,on,B.wid*(0.8f+0.4f*rnd()),0.f,1.f,0.65f,depth==0?0.40f:depth==1?0.70f:1.0f,0.50f);}
+      buildCard(pst[t][grp],pTip[t][grp],path,on,B.wid*(t==3?1.15f:1.f)*(0.8f+0.4f*rnd()),0.f,1.f,0.65f,depth==0?0.40f:depth==1?0.70f:1.0f,0.50f);}
   }
   if(cd.hair==6)hair.idx.clear();   // painted hair = strands only (skin shows through where sparse)
   // eyebrows: individual short hairs along the brow arch, growing up/inward at the head and flattening outward
@@ -554,6 +554,7 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
    Vec3 hc0{((cd.col[1]>>16)&255)/255.f,((cd.col[1]>>8)&255)/255.f,(cd.col[1]&255)/255.f};
    static const float tm[3]={0.80f,1.0f,1.38f},am[3]={0.55f,0.85f,1.10f};
    for(int g=0;g<9;g++)addCards(strands[g],tipS[g],hc0*(tm[g%3]*am[g/3]),0.f,stripTex);
+   for(int t=0;t<8;t++){unsigned cc=cd.hairCol[t]?cd.hairCol[t]:cd.col[1];Vec3 hp{((cc>>16)&255)/255.f,((cc>>8)&255)/255.f,(cc&255)/255.f};for(int g=0;g<9;g++)addCards(pst[t][g],pTip[t][g],hp*(tm[g%3]*am[g/3]),0.f,stripTex);}
    addCards(cardsB,tipB,hc0*1.0f,0.f,0,17);addCards(beardS[0],tipBd[0],hc0*0.75f,0.f,stripTex,17);addCards(beardS[1],tipBd[1],hc0*1.05f,0.f,stripTex,17);}
   if(cd.hiRig){for(auto& mp:out.prims){if(mp.cv.empty()||mp.mat<0||mp.mat>=(int)out.mats.size())continue;int kd=out.mats[mp.mat].kind;if(kd==1||kd==2){subdividePrim(mp);mp.mesh=r.uploadSkin(mp.cv,mp.ci);}}}
   out.morphW.assign(mixes.size(),0.f);for(int k=0;k<6;k++)out.morphW[k]=cd.ex[k];out.applyMorphs(r);
