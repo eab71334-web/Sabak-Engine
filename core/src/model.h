@@ -8,7 +8,7 @@
 #include "renderer.h"
 namespace sk {
 extern std::string g_assetDir;                       // folder holding hero.glb, horse.glb and tex/
-struct ModelMat { unsigned tex=0; float col[4]={1,1,1,1}; bool mask=false; int kind=0; std::vector<unsigned char> img; std::string mime; };
+struct ModelMat { unsigned tex=0; float col[4]={1,1,1,1}; float c2[4]={0,0,0,-1}; /*c2 = hair gradient colour + mode/amount, w<0 off*/ bool mask=false; int kind=0; std::vector<unsigned char> img; std::string mime; };
 struct ModelPrim { int mesh=-1; int mat=0; std::vector<SkinVertex> cv; std::vector<uint32_t> ci; std::vector<std::vector<float>> md; };   // md[k] = position deltas (3 per vertex) of morph target k, empty = no effect
 struct TRS { Vec3 t; float r[4]={0,0,0,1}; Vec3 s{1,1,1}; };
 struct AnimChannel { int node=0,path=0; bool step=false; std::vector<float> t,v; };   // path 0 translation, 1 rotation, 2 scale
@@ -76,6 +76,7 @@ extern const HumanSlider kHumanSliders[24];
 bool humanAvailable();
 struct CharDef { std::string name="Character"; bool human=true; float ex[6]={0,0,0,0,0,0}; float hv[40]={0.85f,0.12f,0.5f,0.5f,0.5f,0,0,1,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f};   // hv[0..7]=gender,age,muscle,weight,-,african,asian,caucasian; hv[8+k]=detail sliders float ex[6]={0,0,0,0,0,0};   // expression sliders (not saved): smile, mouth, blink, brows up, angry, sad
   // Hair brush ("Painted" style): sparse density grid in model space (cell 4 mm). 0 = no hair, 1 = full density.
+  unsigned char hairMode[8]={0,0,0,0,0,0,0,0}; float hairMix[8]={0.3f,0.3f,0.3f,0.3f,0.3f,0.3f,0.3f,0.3f};   // gradient mode: 0 streaks,1 ombre (tip),2 roots; amount
   unsigned hairCol[8]={0,0,0,0,0,0,0,0},hairCol2[8]={0,0,0,0,0,0,0,0};   // main + highlight colour per brush type;   // per brush type colour, 0 = character hair colour
   std::map<long long,float> hmap;   // value = 2*brushType + density(0..1)
   static long long hkey(int ix,int iy,int iz){return ((long long)(ix+512)<<20)|((long long)(iy+256)<<10)|(long long)(iz+512);}

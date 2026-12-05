@@ -193,7 +193,7 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
   auto buildCard=[&](Mb& dst,std::vector<float>& tip,const std::vector<V3>& path,const std::vector<V3>& outN,float wid,float u0,float u1,float taper,float aoBase=1.f,float aoRoot=0.6f){
     int K=(int)path.size();uint32_t base=(uint32_t)dst.v.size();
     for(int i=0;i<K;i++){V3 dd=i+1<K?vsub(path[i+1],path[i]):vsub(path[i],path[i-1]);V3 sd=vnorm(vcr(dd,outN[i]));float f=(float)i/(K-1);float ww=wid*(1.f-taper*f*f)*0.5f;
-      for(int s=0;s<2;s++){SkinVertex sv{};V3 q=vadd(path[i],vmul(sd,(s?1.f:-1.f)*ww));sv.p[0]=q.x;sv.p[1]=q.y;sv.p[2]=q.z;sv.n[0]=outN[i].x;sv.n[1]=outN[i].y;sv.n[2]=outN[i].z;sv.uv[0]=s?u1:u0;sv.uv[1]=f;sv.j[0]=(unsigned char)jHead;sv.w[0]=1;{float ao=aoBase*(aoRoot+(1.f-aoRoot)*std::min(1.f,f*2.5f));unsigned char c8=(unsigned char)(std::min(1.f,ao)*255.f);sv.c[0]=sv.c[1]=sv.c[2]=c8;sv.c[3]=255;}dst.v.push_back(sv);tip.push_back(std::pow(f,1.5f));}}
+      for(int s=0;s<2;s++){SkinVertex sv{};V3 q=vadd(path[i],vmul(sd,(s?1.f:-1.f)*ww));sv.p[0]=q.x;sv.p[1]=q.y;sv.p[2]=q.z;sv.n[0]=outN[i].x;sv.n[1]=outN[i].y;sv.n[2]=outN[i].z;sv.uv[0]=s?u1:u0;sv.uv[1]=f;sv.j[0]=(unsigned char)jHead;sv.w[0]=1;{float ao=aoBase*(aoRoot+(1.f-aoRoot)*std::min(1.f,f*2.5f));unsigned char c8=(unsigned char)(std::min(1.f,ao)*255.f);sv.c[0]=sv.c[2]=c8;sv.c[1]=(unsigned char)(std::min(1.f,f)*255.f);sv.c[3]=255;}dst.v.push_back(sv);tip.push_back(std::pow(f,1.5f));}}
     for(int i=0;i+1<K;i++){uint32_t a=base+i*2,b=a+1,c=a+2,e=a+3;dst.idx.push_back(a);dst.idx.push_back(c);dst.idx.push_back(b);dst.idx.push_back(b);dst.idx.push_back(c);dst.idx.push_back(e);}};
   if(cd.hair==1||cd.hair==2||cd.hair==4||cd.hair==5){
     std::vector<float> cum;std::vector<int> triIdx;float tot=0;
@@ -286,7 +286,7 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
       float pr=std::min(1.f,dn*B.dens*(B.K>=9?0.4f:1.f));if(rnd()>pr)continue;
       const auto& GV=guides[t];int gi=0;float bd=1e9f;for(int q=0;q<(int)GV.size();q++){V3 dv=vsub(GV[q].root,P);float dd=vdot(dv,dv);if(dd<bd){bd=dd;gi=q;}}
       const Guide& G=GV[gi];float rd=rnd();int depth=rd<0.30f?0:(rd<0.65f?1:2);float lenS=t==3?(0.78f+0.10f*depth)*(0.97f+0.06f*rnd()):(depth==0?0.62f:depth==1?0.88f:1.08f)*(0.90f+0.2f*rnd());
-      float tr=rnd();int tint=tr<0.30f?0:(tr<0.85f?1:2);int grp=depth*3+tint;bool lg=B.len*cd.hairLen>0.05f;
+      float tr=rnd();int tint=tr<0.30f?0:(tr<0.85f?1:2);if(cd.hairCol2[t]&&cd.hairMode[t]==0){float mx=cd.hairMix[t];tint=tr<mx?2:(tr<mx+0.18f?1:0);}int grp=depth*3+tint;bool lg=B.len*cd.hairLen>0.05f;
       V3 off=vsub(P,G.root);float clump=t==3?0.22f*(0.8f+0.4f*rnd()):(0.75f+(0.08f-0.75f)*cd.hairClump)*(0.8f+0.4f*rnd());int K=B.K;
       std::vector<V3> path(K),on(K);float frz=(t==3?0.0007f:B.frz)*cd.hairFrizz;float ph=rnd()*6.28f,ph2=rnd()*6.28f;float curlA=B.curl>0.f?(0.0030f+0.0050f*B.curl)*(0.6f+0.8f*rnd()):0.f;float cf=14.f+10.f*B.curl;
       for(int i=0;i<K;i++){float f=(float)i/(K-1);V3 gp=vadd(G.root,vmul(vsub(G.path[i],G.root),lenS));
@@ -546,7 +546,7 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
     addExtra(teethL,{0.88f,0.85f,0.76f},9,{{6,jawD}});
     addExtra(tongue,{0.62f,0.24f,0.25f},1,{{6,jawD*0.7f},{12,Vec3{0.f,0.0075f,0.006f}}});
   }
-  {auto addCards=[&](Mb& m,std::vector<float>& tip,Vec3 col,float swayK,unsigned tx=0,int kd=16){if(m.idx.empty())return;ModelMat mm;mm.tex=tx?tx:hairTex;mm.kind=kd;mm.mask=true;mm.col[0]=std::min(1.f,col.x);mm.col[1]=std::min(1.f,col.y);mm.col[2]=std::min(1.f,col.z);mm.col[3]=1;int mi=(int)out.mats.size();out.mats.push_back(mm);
+  {auto addCards=[&](Mb& m,std::vector<float>& tip,Vec3 col,float swayK,unsigned tx=0,int kd=16,Vec3 c2=Vec3{0,0,0},float c2w=-1.f){if(m.idx.empty())return;ModelMat mm;mm.tex=tx?tx:hairTex;mm.kind=kd;mm.mask=true;mm.col[0]=std::min(1.f,col.x);mm.col[1]=std::min(1.f,col.y);mm.col[2]=std::min(1.f,col.z);mm.col[3]=1;mm.c2[0]=c2.x;mm.c2[1]=c2.y;mm.c2[2]=c2.z;mm.c2[3]=c2w;int mi=(int)out.mats.size();out.mats.push_back(mm);
       ModelPrim mp;mp.mesh=r.uploadSkin(m.v,m.idx);mp.mat=mi;mp.cv=m.v;mp.ci=m.idx;mp.md.assign(mixes.size(),std::vector<float>());
       if(swayK>0&&false){float sw=(cd.hair==2?0.030f:0.010f)*swayK;std::vector<float>& ax=mp.md[13];std::vector<float>& az=mp.md[14];ax.assign(m.v.size()*3,0.f);az.assign(m.v.size()*3,0.f);
         for(size_t i=0;i<m.v.size();i++){float t=tip[i];ax[i*3]=sw*t;ax[i*3+1]=-sw*0.25f*t;az[i*3+2]=sw*t;az[i*3+1]=-sw*0.15f*t;}}
@@ -554,8 +554,8 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
    Vec3 hc0{((cd.col[1]>>16)&255)/255.f,((cd.col[1]>>8)&255)/255.f,(cd.col[1]&255)/255.f};
    static const float tm[3]={0.80f,1.0f,1.38f},am[3]={0.55f,0.85f,1.10f};
    for(int g=0;g<9;g++)addCards(strands[g],tipS[g],hc0*(tm[g%3]*am[g/3]),0.f,stripTex);
-   for(int t=0;t<8;t++){unsigned cc=cd.hairCol[t]?cd.hairCol[t]:cd.col[1];Vec3 hp{((cc>>16)&255)/255.f,((cc>>8)&255)/255.f,(cc&255)/255.f};Vec3 h2=hp;bool hi=cd.hairCol2[t]!=0;if(hi){unsigned c2=cd.hairCol2[t];h2=Vec3{((c2>>16)&255)/255.f,((c2>>8)&255)/255.f,(c2&255)/255.f};}
-     for(int g=0;g<9;g++){int tn=g%3;Vec3 b=hi?(tn==0?hp:tn==1?hp*0.65f+h2*0.35f:hp*0.15f+h2*0.85f):hp;float lum=b.x*0.30f+b.y*0.59f+b.z*0.11f;float fk=tm[tn]*am[g/3];float fl2=0.62f+0.38f*(fk-0.44f)/1.08f;float k=fk+(fl2-fk)*std::min(1.f,std::max(0.f,(lum-0.35f)/0.4f));addCards(pst[t][g],pTip[t][g],b*k,0.f,stripTex);}}
+   for(int t=0;t<8;t++){unsigned cc=cd.hairCol[t]?cd.hairCol[t]:cd.col[1];Vec3 hp{((cc>>16)&255)/255.f,((cc>>8)&255)/255.f,(cc&255)/255.f};Vec3 h2=hp;bool hi=cd.hairCol2[t]!=0&&cd.hairMode[t]==0;bool gr=cd.hairCol2[t]!=0&&cd.hairMode[t]!=0;if(hi){unsigned c2=cd.hairCol2[t];h2=Vec3{((c2>>16)&255)/255.f,((c2>>8)&255)/255.f,(c2&255)/255.f};}
+     for(int g=0;g<9;g++){int tn=g%3;Vec3 b=hi?(tn==0?hp:tn==1?hp*0.65f+h2*0.35f:hp*0.15f+h2*0.85f):hp;float lum=b.x*0.30f+b.y*0.59f+b.z*0.11f;float fk=tm[tn]*am[g/3];float fl2=0.62f+0.38f*(fk-0.44f)/1.08f;float k=fk+(fl2-fk)*std::min(1.f,std::max(0.f,(lum-0.35f)/0.4f));addCards(pst[t][g],pTip[t][g],b*k,0.f,stripTex,16,gr?h2:Vec3{0,0,0},gr?(cd.hairMode[t]==2?2.f:0.f)+cd.hairMix[t]:-1.f);}}
    addCards(cardsB,tipB,hc0*1.0f,0.f,0,17);addCards(beardS[0],tipBd[0],hc0*0.75f,0.f,stripTex,17);addCards(beardS[1],tipBd[1],hc0*1.05f,0.f,stripTex,17);}
   if(cd.hiRig){for(auto& mp:out.prims){if(mp.cv.empty()||mp.mat<0||mp.mat>=(int)out.mats.size())continue;int kd=out.mats[mp.mat].kind;if(kd==1||kd==2){subdividePrim(mp);mp.mesh=r.uploadSkin(mp.cv,mp.ci);}}}
   out.morphW.assign(mixes.size(),0.f);for(int k=0;k<6;k++)out.morphW[k]=cd.ex[k];out.applyMorphs(r);
