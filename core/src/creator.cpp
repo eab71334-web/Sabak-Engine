@@ -14,7 +14,7 @@ static const Col WHITE=Col::hex(0xffffff);
 static const unsigned SKIN_P[12]={0xf1c8a5,0xe0ac82,0xc68863,0xa8714c,0x8a5a3a,0x6b4128,0x4a2c1b,0xffe0cc,0xd9a07a,0xb07a52,0x7a4a2e,0x3b2417};
 static const unsigned HAIR_P[12]={0x1c1410,0x3a2418,0x6b4423,0xa0682d,0xd2a05a,0xf0d9a0,0x8e8e93,0xffffff,0xc0392b,0x3498db,0x9b59b6,0xe84393};
 static const unsigned GEN_P[12]={0xffffff,0x1c1c1c,0x8e8e93,0xc0392b,0xe67e22,0xf1c40f,0x2ecc71,0x1abc9c,0x3498db,0x3b6fb6,0x9b59b6,0xe84393};
-static const char* HAIR_N[6]={"Bald","Short","Ponytail","Side locks","Bun","Buzz cut"};
+static const char* HAIR_N[7]={"Bald","Short","Ponytail","Side locks","Bun","Buzz cut","Painted"};
 static const char* OUT_N[3]={"Shirt + pants","Tank + shorts","No clothes"};
 static const char* PART_N[5]={"Skin","Hair","Shirt","Pants","Shoes"};
 struct Slider{const char* name;float CharDef::*p;float lo,hi;};
@@ -70,6 +70,10 @@ void App::crUpdate(float dt){if(!crEd_)return;crT_+=dt;if(crDirty_&&crT_>0.12f){
 
 bool App::crPointer(int type,int id,float px,float py){if(!crEd_)return false;float s=ui.s();float x=px/s,y=py/s;
   auto setFrom=[&](int i){int sl=SLT[crPage_][i].slot;if(sl==-2)return;float t=std::max(0.f,std::min(1.f,(x-18)/208.f));slotSet(cr_,sl,t);crDirty_=true;};
+  if(crBrush_){float vx=W_/s;bool inView=x>250&&x<vx-176&&y>44&&y<H_/s-70;
+    if(type==0&&inView&&crBrushId_<0){crBrushId_=id;crPaint(px,py);return true;}
+    if(type==1&&id==crBrushId_){crPaint(px,py);return true;}
+    if(type==2&&id==crBrushId_){crBrushId_=-1;if(crPainted_){crPainted_=false;crDirty_=true;crT_=1;}return true;}}
   float ex0=W_-92.f,exw=74.f;
   auto setEx=[&](int i){float t=std::max(0.f,std::min(1.f,(x-ex0)/exw));cr_.ex[i]=t;if(Entity* e=crEntity()){if(Model* m=modelFor(e->asset)){m->morphW.assign(cr_.ex,cr_.ex+6);m->applyMorphs(*r_);}}};
   if(type==0){for(int i=0;i<6;i++){float ry=243+i*20;if(x>=ex0-72&&x<=ex0+exw+8&&y>=ry&&y<=ry+20){crDrag_=10+i;crDragId_=id;setEx(i);return true;}}}
@@ -85,8 +89,13 @@ void App::crTap(int id){Entity* e=crEntity();if(!e)return;std::string dir=cur_>=
   if(id==702||id==703){if(names.size()>1){ci=(ci+(id==703?1:(int)names.size()-1))%(int)names.size();crSwitch(names[ci]);}return;}
   if(id==704){cr_.save(charDir(dir)+"/"+cr_.name+".char");int n=1;while(fs::exists(charDir(dir)+"/C"+std::to_string(n)+".char"))n++;CharDef d;d.name="C"+std::to_string(n);d.save(charDir(dir)+"/"+d.name+".char");crSwitch(d.name);toast("New character created");return;}
   if(id==705){if(names.size()>1){std::error_code ec;fs::remove(charDir(dir)+"/"+cr_.name+".char",ec);std::string old=cr_.name;names=charNames(dir);crSwitch(names[0]);toast("Deleted "+old);}else toast("Keep at least one character");return;}
+  if(id==760){crBrush_=!crBrush_;if(crBrush_&&cr_.hair!=6){cr_.hair=6;crDirty_=true;crT_=1;}if(crBrush_&&ecDist_>=2.f){Model* m=modelFor(e->asset);Vec3 p=scene_.worldPos(e->id);float h=m?m->height:1.8f;ecTarget_={p.x,p.y+h*0.925f,p.z};ecDist_=0.75f;ecYaw_=0.f;ecPitch_=0.02f;}return;}
+  if(id==761||id==762){crBrushR_=clampf(crBrushR_*(id==762?1.25f:0.8f),0.008f,0.07f);return;}
+  if(id==763||id==764){cr_.hairLen=clampf(cr_.hairLen*(id==764?1.3f:0.77f),0.3f,3.f);crDirty_=true;crT_=1;return;}
+  if(id==765){crErase_=!crErase_;return;}
+  if(id==766){cr_.hmap.clear();crDirty_=true;crT_=1;return;}
   if(id==706||id==707){crPage_=(crPage_+(id==707?1:NPG-1))%NPG;return;}
-  if(id==710||id==711){cr_.hair=(cr_.hair+(id==711?1:5))%6;crDirty_=true;crT_=1;return;}
+  if(id==710||id==711){cr_.hair=(cr_.hair+(id==711?1:5))%7;crDirty_=true;crT_=1;return;}
   if(id==712||id==713){cr_.outfit=(cr_.outfit+(id==713?1:2))%3;crDirty_=true;crT_=1;return;}
   if(id>=720&&id<725){crSel_=id-720;return;}
   if(id>=730&&id<742){const unsigned* pal=crSel_==0?SKIN_P:crSel_==1?HAIR_P:GEN_P;cr_.col[crSel_]=pal[id-730];crDirty_=true;crT_=1;return;}
@@ -108,7 +117,7 @@ void App::drawCreator(float W,float H){
     drawToolBtn(706,x+8,y+55,20,20,"<");ui.rrect(x+30,y+55,170,20,3,BG3,BG3);ui.text(PG_N[crPage_%NPG],x+115,y+59,10.5f,TXT,F_BOLD,1);drawToolBtn(707,x+202,y+55,20,20,">");
     for(int i=0;i<5;i++){const PS& sl=SLT[crPage_%NPG][i];if(sl.slot==-2)continue;float ry=SLY0+i*SLH;float t=std::max(0.f,std::min(1.f,slotGet(cr_,sl.slot)));ui.text(sl.n,x+14,ry+1,10.5f,TXT2,F_BOLD);char b[24];if(sl.slot==-1)std::snprintf(b,sizeof b,"%.2f m",cr_.height);else std::snprintf(b,sizeof b,"%d%%",(int)(t*100));ui.text(b,x+w-12,ry+1,10.5f,TXT,F_REG,2);
       ui.rrect(18,ry+14,208,5,2,BG0,BG0);ui.rrect(18,ry+14,208*t,5,2,ACC,ACC);ui.circle(18+208*t,ry+16.5f,6,WHITE,WHITE);}
-    float y2=SLY0+5*SLH+4;ui.text("Hair",x+14,y2+5,10.5f,TXT2,F_BOLD);drawToolBtn(710,x+58,y2,20,20,"<");ui.rrect(x+80,y2,100,20,3,BG3,BG3);ui.text(HAIR_N[cr_.hair%6],x+130,y2+4,10.5f,TXT,F_BOLD,1);drawToolBtn(711,x+182,y2,20,20,">");
+    float y2=SLY0+5*SLH+4;ui.text("Hair",x+14,y2+5,10.5f,TXT2,F_BOLD);drawToolBtn(710,x+58,y2,20,20,"<");ui.rrect(x+80,y2,100,20,3,BG3,BG3);ui.text(HAIR_N[cr_.hair%7],x+130,y2+4,10.5f,TXT,F_BOLD,1);drawToolBtn(711,x+182,y2,20,20,">");
     y2+=26;ui.text("Outfit",x+14,y2+5,10.5f,TXT2,F_BOLD);drawToolBtn(712,x+58,y2,20,20,"<");ui.rrect(x+80,y2,100,20,3,BG3,BG3);ui.text(OUT_N[cr_.outfit%3],x+130,y2+4,10.5f,TXT,F_BOLD,1);drawToolBtn(713,x+182,y2,20,20,">");
     y2+=28;for(int i=0;i<5;i++)drawToolBtn(720+i,x+8+i*45,y2,43,20,PART_N[i],crSel_==i);
     y2+=26;const unsigned* pal=crSel_==0?SKIN_P:crSel_==1?HAIR_P:GEN_P;for(int i=0;i<12;i++){float sx=x+8+i*18.5f,sy=y2;btn(730+i,sx,sy,17,30);bool on=cr_.col[crSel_]==pal[i];ui.rrect(sx,sy,17,30,3,Col::hex(pal[i]),Col::hex(pal[i]));ui.ring(sx,sy,17,30,3,on?2.f:1.f,on?WHITE:LINE);}}
@@ -118,6 +127,33 @@ void App::drawCreator(float W,float H){
     drawToolBtn(751,x+10,y+68,w-20,26,"Export GLB");drawToolBtn(752,x+10,y+98,w-20,26,"Save");drawToolBtn(753,x+10,y+128,w-20,26,"Randomize");}
   { float w=164,x=W-w-6,y=222,h=H-222-28;ui.shadow(x,y+2,w,h,5,10,Col::hex(0,0.35f));ui.rrect(x,y,w,h,5,BG1.with(0.96f),BG1.with(0.96f));ui.ring(x,y,w,h,5,1,LINE);ui.rrect(x+1,y+1,w-2,18,4,BG2,BG2);ui.text("EXPRESSION",x+12,y+5,10,TXT2,F_BOLD);drawToolBtn(754,x+w-58,y+2,54,16,ecDist_<2.f?"Body cam":"Face cam");
     for(int i=0;i<6;i++){float ry=243+i*20;ui.text(EX_N[i],x+10,ry+2,9.5f,TXT2,F_BOLD);float t=cr_.ex[i];ui.rrect(x+78,ry+7,w-90,5,2,BG0,BG0);ui.rrect(x+78,ry+7,(w-90)*t,5,2,ACC,ACC);ui.circle(x+78+(w-90)*t,ry+9.5f,6,WHITE,WHITE);}}
+  { float bx=256,by=H-58;ui.rrect(bx-6,by-4,W-bx-182,34,5,BG1.with(0.94f),BG1.with(0.94f));ui.ring(bx-6,by-4,W-bx-182,34,5,1,LINE);
+    drawToolBtn(760,bx,by,92,26,crBrush_?"Brush: ON":"Hair brush",crBrush_);drawToolBtn(761,bx+98,by,34,26,"Sz -");drawToolBtn(762,bx+134,by,34,26,"Sz +");drawToolBtn(763,bx+174,by,34,26,"Ln -");drawToolBtn(764,bx+210,by,34,26,"Ln +");drawToolBtn(765,bx+250,by,56,26,"Erase",crErase_);drawToolBtn(766,bx+312,by,50,26,"Clear");
+    if(crBrush_)ui.text("Drag on the head to grow hair. Go over the same spot again = thicker.",bx+370,by+8,9.5f,TXT3);}
+  if(crBrush_||!cr_.hmap.empty())crBrushOverlay(W,H);
   ui.rrect(0,H-22,W,22,0,BG1.with(0.97f),BG1.with(0.97f));ui.rrect(0,H-22,W,1,0,LINE,LINE);ui.text("Auto-rigged on every change. Animate uses the hero library; export keeps all animations.",10,H-16,10,TXT3);
 }
+
+// ---- hair brush: pick the head surface under the finger (front-most projected vertex), add density in a radius
+static const std::vector<int>& headVerts(const Model* m,float& maxY){static const Model* lm=nullptr;static size_t ln=0;static std::vector<int> hv;static float my=0;
+  if(lm!=m||ln!=m->prims[0].cv.size()){lm=m;ln=m->prims[0].cv.size();hv.clear();my=-1e9f;for(auto& v:m->prims[0].cv)my=std::max(my,v.p[1]);for(size_t i=0;i<ln;i++)if(m->prims[0].cv[i].p[1]>my-0.26f)hv.push_back((int)i);}
+  maxY=my;return hv;}
+bool App::crPaint(float px,float py){Entity* e=crEntity();if(!e)return false;Model* m=modelFor(e->asset);if(!m||m->prims.empty())return false;
+  float my;const auto& hv=headVerts(m,my);const auto& cv=m->prims[0].cv;Mat4 w=scene_.world(e->id)*Mat4::scale({m->fit,m->fit,m->fit})*Mat4::translate({0,-m->foot,0});Vec3 cam=r_->cameraPos();
+  float s=ui.s(),bestD=1e9f;int best=-1;
+  for(int i:hv){const SkinVertex& v=cv[i];Vec3 P{w.m[0]*v.p[0]+w.m[4]*v.p[1]+w.m[8]*v.p[2]+w.m[12],w.m[1]*v.p[0]+w.m[5]*v.p[1]+w.m[9]*v.p[2]+w.m[13],w.m[2]*v.p[0]+w.m[6]*v.p[1]+w.m[10]*v.p[2]+w.m[14]};
+    Vec3 N{w.m[0]*v.n[0]+w.m[4]*v.n[1]+w.m[8]*v.n[2],w.m[1]*v.n[0]+w.m[5]*v.n[1]+w.m[9]*v.n[2],w.m[2]*v.n[0]+w.m[6]*v.n[1]+w.m[10]*v.n[2]};
+    if(dot(N,cam-P)<=0)continue;float sx,sy;if(!r_->project(P,sx,sy))continue;float d2=(sx-px)*(sx-px)+(sy-py)*(sy-py);if(d2>(14*s)*(14*s))continue;float dist=len(cam-P);float score=dist+d2*1e-6f;if(score<bestD){bestD=score;best=i;}}
+  if(best<0)return false;const SkinVertex& H=cv[best];float R=crBrushR_/std::max(0.5f,m->fit);bool any=false;
+  for(int i:hv){const SkinVertex& v=cv[i];float dx=v.p[0]-H.p[0],dy=v.p[1]-H.p[1],dz=v.p[2]-H.p[2];float d=std::sqrt(dx*dx+dy*dy+dz*dz);if(d>R)continue;
+    // only the surface facing the brush (skip the far side of thin parts)
+    if(v.n[0]*H.n[0]+v.n[1]*H.n[1]+v.n[2]*H.n[2]<0.2f)continue;
+    float fall=1.f-d/R;fall=fall*fall*(3.f-2.f*fall);cr_.hairDab(v.p[0],v.p[1],v.p[2],(crErase_?-0.20f:0.16f)*fall);any=true;}
+  if(any){crPainted_=true;if(!crErase_)cr_.hair=6;}return any;}
+void App::crBrushOverlay(float W,float H){(void)W;(void)H;Entity* e=crEntity();if(!e)return;Model* m=modelFor(e->asset);if(!m||m->prims.empty())return;
+  float my;const auto& hv=headVerts(m,my);const auto& cv=m->prims[0].cv;Mat4 w=scene_.world(e->id)*Mat4::scale({m->fit,m->fit,m->fit})*Mat4::translate({0,-m->foot,0});Vec3 cam=r_->cameraPos();float s=ui.s();
+  for(size_t k=0;k<hv.size();k+=2){const SkinVertex& v=cv[hv[k]];float d=cr_.hairDensAt(v.p[0],v.p[1],v.p[2]);if(d<0.02f)continue;
+    Vec3 P{w.m[0]*v.p[0]+w.m[4]*v.p[1]+w.m[8]*v.p[2]+w.m[12],w.m[1]*v.p[0]+w.m[5]*v.p[1]+w.m[9]*v.p[2]+w.m[13],w.m[2]*v.p[0]+w.m[6]*v.p[1]+w.m[10]*v.p[2]+w.m[14]};
+    Vec3 N{w.m[0]*v.n[0]+w.m[4]*v.n[1]+w.m[8]*v.n[2],w.m[1]*v.n[0]+w.m[5]*v.n[1]+w.m[9]*v.n[2],w.m[2]*v.n[0]+w.m[6]*v.n[1]+w.m[10]*v.n[2]};
+    if(dot(N,cam-P)<=0)continue;float sx,sy;if(!r_->project(P,sx,sy))continue;ui.circle(sx/s,sy/s,1.6f,Col::hex(0x2a7fff,0.25f+0.5f*d),Col::hex(0x2a7fff,0.25f+0.5f*d));}}
 }
