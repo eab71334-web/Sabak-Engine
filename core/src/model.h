@@ -26,6 +26,7 @@ struct RagState;
 struct FaceState;
 struct Fx { bool gait=true,breath=true,secondary=true,foot=true; };
 struct Model {
+  float skinP[4]={0.f,0.f,1.f,0.5f};   // freckles, wrinkles, stubble, oil (kind-1 shader)
   float sway[3]={0,0,0};   // hair sway (model space), applied in the vertex shader to kind-16 meshes
   std::string name; std::vector<ModelPrim> prims; std::vector<ModelMat> mats;
   std::vector<int> parent; std::vector<std::string> nodeName; std::vector<TRS> rest; std::vector<int> joints; std::vector<Mat4> ibm; std::vector<Anim> anims;
@@ -74,9 +75,12 @@ struct HumanSlider { const char* name; const char* pat; const char* neg; const c
 extern const HumanSlider kHumanSliders[24];
 bool humanAvailable();
 struct CharDef { std::string name="Character"; bool human=true; float ex[6]={0,0,0,0,0,0}; float hv[40]={0.85f,0.12f,0.5f,0.5f,0.5f,0,0,1,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f};   // hv[0..7]=gender,age,muscle,weight,-,african,asian,caucasian; hv[8+k]=detail sliders float ex[6]={0,0,0,0,0,0};   // expression sliders (not saved): smile, mouth, blink, brows up, angry, sad
-  bool hiRig=false; unsigned irisCol=0x4a2f1c; std::vector<std::pair<std::string,float>> xt; float hairLen=1.f,hairDens=1.f,hairCurl=0.f,hairClump=0.3f,hairFrizz=1.f,browK=1.f; int beard=0;   // Hair Studio (not saved)
+  bool hiRig=false; unsigned irisCol=0x4a2f1c; float xs[48]; float skinP[4]={0.f,0.f,1.f,0.5f}; CharDef(){for(float& v:xs)v=0.5f;}  /*xs=face-detail sliders; skinP=freckles,wrinkles,stubble,oil*/ std::vector<std::pair<std::string,float>> xt; float hairLen=1.f,hairDens=1.f,hairCurl=0.f,hairClump=0.3f,hairFrizz=1.f,browK=1.f; int beard=0;   // Hair Studio (not saved)
   float height=1.8f,build=0.5f,muscle=0.4f,head=0.5f,shoulder=0.5f; int hair=1,outfit=0; unsigned col[5]={0xd9a07a,0x3a2418,0x3b6fb6,0x2d3340,0x1c1c1c};   // colors: skin, hair, shirt, pants, shoes
   bool save(const std::string& path) const; bool load(const std::string& path); };
+struct FaceSl{const char* name;const char* incr;const char* decr;};   // '%' in a target name = l/r side
+extern const FaceSl kFaceSl[]; extern const int kFaceSlN;
+extern std::string g_skinTexDir;
 bool buildCharacter(Renderer& r,const CharDef& cd,Model& out);
 bool buildHuman(Renderer& r,const CharDef& cd,Model& out);
 bool buildCar(Renderer& r,const std::string& spec,Model& out);

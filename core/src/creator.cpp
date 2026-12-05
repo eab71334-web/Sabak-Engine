@@ -14,23 +14,34 @@ static const Col WHITE=Col::hex(0xffffff);
 static const unsigned SKIN_P[12]={0xf1c8a5,0xe0ac82,0xc68863,0xa8714c,0x8a5a3a,0x6b4128,0x4a2c1b,0xffe0cc,0xd9a07a,0xb07a52,0x7a4a2e,0x3b2417};
 static const unsigned HAIR_P[12]={0x1c1410,0x3a2418,0x6b4423,0xa0682d,0xd2a05a,0xf0d9a0,0x8e8e93,0xffffff,0xc0392b,0x3498db,0x9b59b6,0xe84393};
 static const unsigned GEN_P[12]={0xffffff,0x1c1c1c,0x8e8e93,0xc0392b,0xe67e22,0xf1c40f,0x2ecc71,0x1abc9c,0x3498db,0x3b6fb6,0x9b59b6,0xe84393};
-static const char* HAIR_N[5]={"Bald","Short","Ponytail","Side locks","Bun"};
+static const char* HAIR_N[6]={"Bald","Short","Ponytail","Side locks","Bun","Buzz cut"};
 static const char* OUT_N[3]={"Shirt + pants","Tank + shorts","No clothes"};
 static const char* PART_N[5]={"Skin","Hair","Shirt","Pants","Shoes"};
 struct Slider{const char* name;float CharDef::*p;float lo,hi;};
 static const Slider SL[5]={{"Height",&CharDef::height,1.5f,2.1f},{"Build",&CharDef::build,0,1},{"Muscle",&CharDef::muscle,0,1},{"Head size",&CharDef::head,0,1},{"Shoulders",&CharDef::shoulder,0,1}};
 static const float SLY0=126,SLH=25;
+static const int NPG=17;
 struct PS{const char* n;int slot;};   // slot -1 = height, -2 = unused, else CharDef::hv index
-static const PS SLT[7][5]={{{"Height",-1},{"Gender",0},{"Age",1},{"Muscle",2},{"Weight",3}},
+static const PS SLT[NPG][5]={{{"Height",-1},{"Gender",0},{"Age",1},{"Muscle",2},{"Weight",3}},
  {{"African",5},{"Asian",6},{"European",7},{"Chest",29},{"V-shape",30}},
  {{"Head width",8},{"Head depth",9},{"Chin width",11},{"Chin forward",12},{"Forehead",27}},
  {{"Nose size",14},{"Nose width",15},{"Nose length",16},{"Nose bridge",17},{"Eye size",18}},
  {{"Eye height",19},{"Eye distance",20},{"Upper lip",21},{"Lower lip",22},{"Mouth width",23}},
  {{"Ear size",24},{"Cheek bones",25},{"Cheek volume",26},{"Chin height",13},{"Neck width",28}},
- {{"Belly",31},{"Head height",10},{"",-2},{"",-2},{"",-2}}};
-static const char* PG_N[7]={"Body","Ethnicity","Face","Nose & eyes","Mouth","Details","More"};
-static float slotGet(const CharDef& d,int s){return s==-1?(d.height-1.5f)/0.6f:d.hv[s];}
-static void slotSet(CharDef& d,int s,float t){if(s==-1)d.height=1.5f+0.6f*t;else d.hv[s]=t;}
+ {{"Belly",31},{"Head height",10},{"",-2},{"",-2},{"",-2}},
+ {{"Brow ridge",100},{"Forehead height",101},{"Temples",102},{"Forehead tilt",103},{"Face shape (rect/round)",104}},
+ {{"Face leanness",105},{"Face age",106},{"Face length",107},{"Eye depth (deep-set)",108},{"Eye bags",109}},
+ {{"Eyelid fold",110},{"Eye size",111},{"Eye corner tilt",112},{"Eye opening",113},{"Eye spacing",114}},
+ {{"Nose hump",115},{"Nose straightness (Greek)",116},{"Nose tip",117},{"Nose width",118},{"Nostril width",119}},
+ {{"Nose base",120},{"Nose length",121},{"Nose depth",122},{"Upper lip volume",123},{"Lower lip volume",124}},
+ {{"Mouth width",125},{"Mouth corners",126},{"Cupid's bow",127},{"Philtrum",128},{"Mouth height",129}},
+ {{"Chin bone",130},{"Chin cleft",131},{"Chin prominence",132},{"Jaw drop",133},{"Chin width",134}},
+ {{"Cheekbones",135},{"Cheek hollows",136},{"Inner cheeks",137},{"Ear size",138},{"Ear flare",139}},
+ {{"Ear lobes",140},{"Neck thickness",141},{"Neck length",142},{"Double chin",143},{"Head width",144}},
+ {{"Freckles",200},{"Wrinkles",201},{"Stubble",202},{"Skin oil",203},{"",-2}}};
+static const char* PG_N[NPG]={"Body","Ethnicity","Face","Nose & eyes","Mouth","Details","More","Match: Brow & Head","Match: Head & Eyes","Match: Eyes","Match: Nose","Match: Nose & Mouth","Match: Mouth","Match: Chin","Match: Cheeks & Ears","Match: Ears & Neck","Skin paint"};
+static float slotGet(const CharDef& d,int s){if(s>=200)return d.skinP[s-200];if(s>=100)return d.xs[s-100];return s==-1?(d.height-1.5f)/0.6f:d.hv[s];}
+static void slotSet(CharDef& d,int s,float t){if(s>=200){d.skinP[s-200]=t;return;}if(s>=100){d.xs[s-100]=t;return;}if(s==-1)d.height=1.5f+0.6f*t;else d.hv[s]=t;}
 static const char* EX_N[6]={"Smile","Mouth open","Blink","Brows up","Angry","Sad"};
 
 static std::string charDir(const std::string& proj){return proj+"/characters";}
@@ -64,7 +75,7 @@ bool App::crPointer(int type,int id,float px,float py){if(!crEd_)return false;fl
   if(type==0){for(int i=0;i<6;i++){float ry=243+i*20;if(x>=ex0-72&&x<=ex0+exw+8&&y>=ry&&y<=ry+20){crDrag_=10+i;crDragId_=id;setEx(i);return true;}}}
   if(type==1&&crDrag_>=10&&id==crDragId_){setEx(crDrag_-10);return true;}
   if(type==2&&crDrag_>=10&&id==crDragId_){crDrag_=-1;crDragId_=-1;if(cur_>=0&&cur_<(int)projects_.size())cr_.save(charDir(projects_[cur_].dir)+"/"+cr_.name+".char");return true;}
-  if(type==0){for(int i=0;i<5;i++){float ry=SLY0+i*SLH;if(x>=10&&x<=238&&y>=ry&&y<=ry+SLH&&SLT[crPage_%7][i].slot!=-2){crDrag_=i;crDragId_=id;setFrom(i);return true;}}return false;}
+  if(type==0){for(int i=0;i<5;i++){float ry=SLY0+i*SLH;if(x>=10&&x<=238&&y>=ry&&y<=ry+SLH&&SLT[crPage_%NPG][i].slot!=-2){crDrag_=i;crDragId_=id;setFrom(i);return true;}}return false;}
   if(id!=crDragId_||crDrag_<0)return false;
   if(type==1){setFrom(crDrag_);return true;}
   if(type==2){crDrag_=-1;crDragId_=-1;crT_=1;return true;}return false;}
@@ -74,8 +85,8 @@ void App::crTap(int id){Entity* e=crEntity();if(!e)return;std::string dir=cur_>=
   if(id==702||id==703){if(names.size()>1){ci=(ci+(id==703?1:(int)names.size()-1))%(int)names.size();crSwitch(names[ci]);}return;}
   if(id==704){cr_.save(charDir(dir)+"/"+cr_.name+".char");int n=1;while(fs::exists(charDir(dir)+"/C"+std::to_string(n)+".char"))n++;CharDef d;d.name="C"+std::to_string(n);d.save(charDir(dir)+"/"+d.name+".char");crSwitch(d.name);toast("New character created");return;}
   if(id==705){if(names.size()>1){std::error_code ec;fs::remove(charDir(dir)+"/"+cr_.name+".char",ec);std::string old=cr_.name;names=charNames(dir);crSwitch(names[0]);toast("Deleted "+old);}else toast("Keep at least one character");return;}
-  if(id==706||id==707){crPage_=(crPage_+(id==707?1:6))%7;return;}
-  if(id==710||id==711){cr_.hair=(cr_.hair+(id==711?1:4))%5;crDirty_=true;crT_=1;return;}
+  if(id==706||id==707){crPage_=(crPage_+(id==707?1:NPG-1))%NPG;return;}
+  if(id==710||id==711){cr_.hair=(cr_.hair+(id==711?1:5))%6;crDirty_=true;crT_=1;return;}
   if(id==712||id==713){cr_.outfit=(cr_.outfit+(id==713?1:2))%3;crDirty_=true;crT_=1;return;}
   if(id>=720&&id<725){crSel_=id-720;return;}
   if(id>=730&&id<742){const unsigned* pal=crSel_==0?SKIN_P:crSel_==1?HAIR_P:GEN_P;cr_.col[crSel_]=pal[id-730];crDirty_=true;crT_=1;return;}
@@ -94,10 +105,10 @@ void App::drawCreator(float W,float H){
   { float x=6,y=46,w=238,h=H-46-28;ui.shadow(x,y+2,w,h,5,10,Col::hex(0,0.35f));ui.rrect(x,y,w,h,5,BG1.with(0.96f),BG1.with(0.96f));ui.ring(x,y,w,h,5,1,LINE);ui.rrect(x+1,y+1,w-2,22,4,BG2,BG2);ui.text("BODY",x+12,y+7,10.5f,TXT2,F_BOLD);
     auto names=charNames(cur_>=0&&cur_<(int)projects_.size()?projects_[cur_].dir:"");
     drawToolBtn(702,x+8,y+28,20,22,"<");ui.rrect(x+30,y+28,98,22,3,BG3,BG3);ui.text(cr_.name,x+79,y+33,11,ORG,F_BOLD,1);drawToolBtn(703,x+130,y+28,20,22,">");drawToolBtn(704,x+154,y+28,40,22,"+ New");drawToolBtn(705,x+196,y+28,34,22,"Del");
-    drawToolBtn(706,x+8,y+55,20,20,"<");ui.rrect(x+30,y+55,170,20,3,BG3,BG3);ui.text(PG_N[crPage_%7],x+115,y+59,10.5f,TXT,F_BOLD,1);drawToolBtn(707,x+202,y+55,20,20,">");
-    for(int i=0;i<5;i++){const PS& sl=SLT[crPage_%7][i];if(sl.slot==-2)continue;float ry=SLY0+i*SLH;float t=std::max(0.f,std::min(1.f,slotGet(cr_,sl.slot)));ui.text(sl.n,x+14,ry+1,10.5f,TXT2,F_BOLD);char b[24];if(sl.slot==-1)std::snprintf(b,sizeof b,"%.2f m",cr_.height);else std::snprintf(b,sizeof b,"%d%%",(int)(t*100));ui.text(b,x+w-12,ry+1,10.5f,TXT,F_REG,2);
+    drawToolBtn(706,x+8,y+55,20,20,"<");ui.rrect(x+30,y+55,170,20,3,BG3,BG3);ui.text(PG_N[crPage_%NPG],x+115,y+59,10.5f,TXT,F_BOLD,1);drawToolBtn(707,x+202,y+55,20,20,">");
+    for(int i=0;i<5;i++){const PS& sl=SLT[crPage_%NPG][i];if(sl.slot==-2)continue;float ry=SLY0+i*SLH;float t=std::max(0.f,std::min(1.f,slotGet(cr_,sl.slot)));ui.text(sl.n,x+14,ry+1,10.5f,TXT2,F_BOLD);char b[24];if(sl.slot==-1)std::snprintf(b,sizeof b,"%.2f m",cr_.height);else std::snprintf(b,sizeof b,"%d%%",(int)(t*100));ui.text(b,x+w-12,ry+1,10.5f,TXT,F_REG,2);
       ui.rrect(18,ry+14,208,5,2,BG0,BG0);ui.rrect(18,ry+14,208*t,5,2,ACC,ACC);ui.circle(18+208*t,ry+16.5f,6,WHITE,WHITE);}
-    float y2=SLY0+5*SLH+4;ui.text("Hair",x+14,y2+5,10.5f,TXT2,F_BOLD);drawToolBtn(710,x+58,y2,20,20,"<");ui.rrect(x+80,y2,100,20,3,BG3,BG3);ui.text(HAIR_N[cr_.hair%5],x+130,y2+4,10.5f,TXT,F_BOLD,1);drawToolBtn(711,x+182,y2,20,20,">");
+    float y2=SLY0+5*SLH+4;ui.text("Hair",x+14,y2+5,10.5f,TXT2,F_BOLD);drawToolBtn(710,x+58,y2,20,20,"<");ui.rrect(x+80,y2,100,20,3,BG3,BG3);ui.text(HAIR_N[cr_.hair%6],x+130,y2+4,10.5f,TXT,F_BOLD,1);drawToolBtn(711,x+182,y2,20,20,">");
     y2+=26;ui.text("Outfit",x+14,y2+5,10.5f,TXT2,F_BOLD);drawToolBtn(712,x+58,y2,20,20,"<");ui.rrect(x+80,y2,100,20,3,BG3,BG3);ui.text(OUT_N[cr_.outfit%3],x+130,y2+4,10.5f,TXT,F_BOLD,1);drawToolBtn(713,x+182,y2,20,20,">");
     y2+=28;for(int i=0;i<5;i++)drawToolBtn(720+i,x+8+i*45,y2,43,20,PART_N[i],crSel_==i);
     y2+=26;const unsigned* pal=crSel_==0?SKIN_P:crSel_==1?HAIR_P:GEN_P;for(int i=0;i<12;i++){float sx=x+8+i*18.5f,sy=y2;btn(730+i,sx,sy,17,30);bool on=cr_.col[crSel_]==pal[i];ui.rrect(sx,sy,17,30,3,Col::hex(pal[i]),Col::hex(pal[i]));ui.ring(sx,sy,17,30,3,on?2.f:1.f,on?WHITE:LINE);}}

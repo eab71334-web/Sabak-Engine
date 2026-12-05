@@ -7,6 +7,8 @@
 #include <set>
 #include <array>
 #include "model.h"
+#include "stb_image.h"
+#include <fstream>
 namespace sk {
 const HumanSlider kHumanSliders[24]={
  {"Head width","head/head-scale-horiz","decr","incr",false},{"Head depth","head/head-scale-depth","decr","incr",false},{"Head height","head/head-scale-vert","decr","incr",false},
@@ -77,7 +79,21 @@ static void subdividePrim(ModelPrim& mp){
    for(size_t t=0;t+2<ni.size();t+=3){auto P=[&](uint32_t k){return Vec3{nvv[k].p[0],nvv[k].p[1],nvv[k].p[2]};};Vec3 a=P(ni[t]),b=P(ni[t+1]),c=P(ni[t+2]);Vec3 e1=b-a,e2=c-a;Vec3 f{e1.y*e2.z-e1.z*e2.y,e1.z*e2.x-e1.x*e2.z,e1.x*e2.y-e1.y*e2.x};for(int k=0;k<3;k++)acc[ww[ni[t+k]]]=acc[ww[ni[t+k]]]+f;}
    for(size_t i=0;i<n2;i++){Vec3 n=acc[ww[i]];float l=std::sqrt(n.x*n.x+n.y*n.y+n.z*n.z);if(l<1e-12f){nvv[i].n[0]=0;nvv[i].n[1]=1;nvv[i].n[2]=0;}else{nvv[i].n[0]=n.x/l;nvv[i].n[1]=n.y/l;nvv[i].n[2]=n.z/l;}}}
   mp.cv=std::move(nvv);mp.ci=std::move(ni);}
+
+const FaceSl kFaceSl[]={
+ {"Brow ridge","forehead/forehead-nubian-incr","forehead/forehead-nubian-decr"},{"Forehead height","forehead/forehead-scale-vert-incr","forehead/forehead-scale-vert-decr"},{"Temples","forehead/forehead-temple-incr","forehead/forehead-temple-decr"},{"Forehead tilt","forehead/forehead-trans-forward","forehead/forehead-trans-backward"},{"Face shape (rect/round)","head/head-rectangular","head/head-round"},
+ {"Face leanness","head/head-fat-decr","head/head-fat-incr"},{"Face age","head/head-age-incr","head/head-age-decr"},{"Face length","head/head-scale-vert-incr","head/head-scale-vert-decr"},{"Eye depth (deep-set)","eyes/%-eye-push1-in","eyes/%-eye-push1-out"},{"Eye bags","eyes/%-eye-bag-incr","eyes/%-eye-bag-decr"},
+ {"Eyelid fold","eyes/%-eye-eyefold-down","eyes/%-eye-eyefold-up"},{"Eye size","eyes/%-eye-scale-incr","eyes/%-eye-scale-decr"},{"Eye corner tilt","eyes/%-eye-corner1-up","eyes/%-eye-corner1-down"},{"Eye opening","eyes/%-eye-height1-incr","eyes/%-eye-height1-decr"},{"Eye spacing","eyes/%-eye-trans-out","eyes/%-eye-trans-in"},
+ {"Nose hump","nose/nose-hump-incr","nose/nose-hump-decr"},{"Nose straightness (Greek)","nose/nose-greek-incr","nose/nose-greek-decr"},{"Nose tip","nose/nose-point-up","nose/nose-point-down"},{"Nose width","nose/nose-scale-horiz-incr","nose/nose-scale-horiz-decr"},{"Nostril width","nose/nose-nostrils-width-incr","nose/nose-nostrils-width-decr"},
+ {"Nose base","nose/nose-base-up","nose/nose-base-down"},{"Nose length","nose/nose-scale-vert-incr","nose/nose-scale-vert-decr"},{"Nose depth","nose/nose-scale-depth-incr","nose/nose-scale-depth-decr"},{"Upper lip volume","mouth/mouth-upperlip-volume-incr","mouth/mouth-upperlip-volume-decr"},{"Lower lip volume","mouth/mouth-lowerlip-volume-incr","mouth/mouth-lowerlip-volume-decr"},
+ {"Mouth width","mouth/mouth-scale-horiz-incr","mouth/mouth-scale-horiz-decr"},{"Mouth corners","mouth/mouth-angles-up","mouth/mouth-angles-down"},{"Cupid's bow","mouth/mouth-cupidsbow-incr","mouth/mouth-cupidsbow-decr"},{"Philtrum","mouth/mouth-philtrum-volume-incr","mouth/mouth-philtrum-volume-decr"},{"Mouth height","mouth/mouth-trans-up","mouth/mouth-trans-down"},
+ {"Chin bone","chin/chin-bones-incr","chin/chin-bones-decr"},{"Chin cleft","chin/chin-cleft-incr","chin/chin-cleft-decr"},{"Chin prominence","chin/chin-prominent-incr","chin/chin-prominent-decr"},{"Jaw drop","chin/chin-jaw-drop-incr","chin/chin-jaw-drop-decr"},{"Chin width","chin/chin-width-incr","chin/chin-width-decr"},
+ {"Cheekbones","cheek/%-cheek-bones-incr","cheek/%-cheek-bones-decr"},{"Cheek hollows","cheek/%-cheek-volume-decr","cheek/%-cheek-volume-incr"},{"Inner cheeks","cheek/%-cheek-inner-incr","cheek/%-cheek-inner-decr"},{"Ear size","ears/%-ear-scale-incr","ears/%-ear-scale-decr"},{"Ear flare","ears/%-ear-wing-incr","ears/%-ear-wing-decr"},
+ {"Ear lobes","ears/%-ear-lobe-incr","ears/%-ear-lobe-decr"},{"Neck thickness","neck/neck-scale-horiz-incr","neck/neck-scale-horiz-decr"},{"Neck length","neck/neck-scale-vert-incr","neck/neck-scale-vert-decr"},{"Double chin","neck/neck-double-incr","neck/neck-double-decr"},{"Head width","head/head-scale-horiz-incr","head/head-scale-horiz-decr"}};
+const int kFaceSlN=(int)(sizeof(kFaceSl)/sizeof(kFaceSl[0]));
+std::string g_skinTexDir;
 bool humanAvailable(){return hd().ok;}
+std::vector<std::string> humanTargetNames(){std::vector<std::string> v;for(auto& kv:hd().T)v.push_back(kv.first);return v;}
 bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
   const HData& d=hd();if(!d.ok)return false;std::vector<float> pos=d.base;
   float g=std::min(1.f,std::max(0.f,cd.hv[0])),ao=std::min(1.f,std::max(0.f,cd.hv[1]));float mus=cd.hv[2],wei=cd.hv[3];
@@ -88,6 +104,8 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
   float rw[3]={cd.hv[5],cd.hv[6],cd.hv[7]};float rs=rw[0]+rw[1]+rw[2];if(rs<1e-3f){rw[0]=rw[1]=0;rw[2]=1;rs=1;}const char* rn[3]={"african","asian","caucasian"};
   for(int k=0;k<3;k++)for(int a=0;a<2;a++)for(int s=0;s<2;s++)applyT(d,pos,std::string("r-")+rn[k]+"-"+gn[s]+"-"+an[a],rw[k]/rs*gw[s]*aw[a]);
   for(int k=0;k<24;k++)applySlider(d,pos,kHumanSliders[k],cd.hv[8+k]);
+  for(int k=0;k<kFaceSlN&&k<48;k++){float w=(cd.xs[k]-0.5f)*2.f;if(std::fabs(w)<0.01f)continue;const char* tn=w>0?kFaceSl[k].incr:kFaceSl[k].decr;float a=std::fabs(w);std::string nm=tn;size_t pc=nm.find('%');
+    if(pc==std::string::npos)applyT(d,pos,nm,a);else for(const char* sd:{"l","r"}){std::string n2=nm;n2.replace(pc,1,sd);applyT(d,pos,n2,a);}}
   for(auto& q:cd.xt){std::string nm=q.first;size_t pc=nm.find('%');if(pc==std::string::npos)applyT(d,pos,nm,q.second);else{for(const char* sd:{"l","r"}){std::string n2=nm;n2.replace(pc,1,sd);applyT(d,pos,n2,q.second);}}}
   // metres, feet on the ground, centred
   for(auto& x:pos)x*=0.1f;float mnY=1e9f,mxY=-1e9f,cx=0;for(int v=0;v<13380;v++){mnY=std::min(mnY,pos[v*3+1]);mxY=std::max(mxY,pos[v*3+1]);}
@@ -157,11 +175,11 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
         float hl=eyeY+0.052f+(dz>0.02f?0.012f:0.f)+(ax>0.07f&&dz>-0.01f?0.015f:0.f);       // forehead & temple hairline
         float w=sstep((s.p[1]-hl)/0.028f);
         if(cd.hair==2){float back=sstep((-dz-0.015f)/0.03f);float low=eyeY-0.17f;float wb=back*sstep((s.p[1]-low)/0.04f)*(ax<0.075f?1.f:0.f);w=std::max(w,wb);}
-        else if(cd.hair==1){float back=sstep((-dz-0.03f)/0.03f);float wb=back*sstep((s.p[1]-(eyeY-0.03f))/0.03f)*(ax<0.07f?1.f:0.f);w=std::max(w,wb);} // nape
+        else if(cd.hair==1||cd.hair==5){float back=sstep((-dz-0.03f)/0.03f);float wb=back*sstep((s.p[1]-(eyeY-0.03f))/0.03f)*(ax<0.07f?1.f:0.f);w=std::max(w,wb);} // nape
         if(cd.hair==3)w=std::min(w,sstep((s.p[1]-(eyeY+0.07f))/0.02f));
         return w;},
       [&](const SkinVertex& s,float w){float ang=std::atan2(s.p[0],s.p[2]-headZ);float cl=0.0022f*std::sin(ang*26.f+s.p[1]*55.f)+0.0015f*std::sin(ang*53.f-s.p[1]*31.f);
-        float base=cd.hair==3?0.0025f:cd.hair==2?0.007f:0.0035f;float top=sstep((s.p[1]-eyeY)/0.12f);return std::max(0.0022f,(base*(0.5f+0.5f*top)+(cd.hair==3?0.f:cl))*(0.5f+0.5f*w));},hair);}
+        float base=cd.hair==5?0.0016f:cd.hair==3?0.0025f:cd.hair==2?0.007f:0.0035f;float top=sstep((s.p[1]-eyeY)/0.12f);return std::max(0.0022f,(base*(0.5f+0.5f*top)+(cd.hair==3||cd.hair==5?0.f:cl))*(0.5f+0.5f*w));},hair);}
   for(int sd=0;sd<2;sd++){Vec3 e=sd?eR:eL;float sgn=sd?-1.f:1.f;patchF([&](const SkinVertex& s,const std::string&){float dx=(s.p[0]-e.x)*sgn;float dy=s.p[1]-e.y-0.026f-0.005f*std::max(0.f,1.f-std::fabs(dx+0.002f)/0.026f)-0.003f*std::max(0.f,-dx/0.026f);if(s.p[2]<e.z+0.004f)return -1.f;float u=dx/0.027f,v=dy/(0.0068f*(1.f-0.40f*std::max(0.f,u)));float q=1.f-(u*u+v*v);(void)q;return -1.f;},[&](const SkinVertex&,float w){return 0.0010f+0.0014f*std::min(1.f,w*2.f);},brow);}
   // ---- realistic hair + brows: strand cards (alpha-cut strand texture, Kajiya-Kay shading, sway morphs)
   Mb cardsU,cardsO[3],cardsF,cardsB,strands[9];std::vector<float> tipU,tipO[3],tipF,tipB,tipS[9];
@@ -177,7 +195,7 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
     for(int i=0;i<K;i++){V3 dd=i+1<K?vsub(path[i+1],path[i]):vsub(path[i],path[i-1]);V3 sd=vnorm(vcr(dd,outN[i]));float f=(float)i/(K-1);float ww=wid*(1.f-taper*f*f)*0.5f;
       for(int s=0;s<2;s++){SkinVertex sv{};V3 q=vadd(path[i],vmul(sd,(s?1.f:-1.f)*ww));sv.p[0]=q.x;sv.p[1]=q.y;sv.p[2]=q.z;sv.n[0]=outN[i].x;sv.n[1]=outN[i].y;sv.n[2]=outN[i].z;sv.uv[0]=s?u1:u0;sv.uv[1]=f;sv.j[0]=(unsigned char)jHead;sv.w[0]=1;{float ao=aoBase*(aoRoot+(1.f-aoRoot)*std::min(1.f,f*2.5f));unsigned char c8=(unsigned char)(std::min(1.f,ao)*255.f);sv.c[0]=sv.c[1]=sv.c[2]=c8;sv.c[3]=255;}dst.v.push_back(sv);tip.push_back(std::pow(f,1.5f));}}
     for(int i=0;i+1<K;i++){uint32_t a=base+i*2,b=a+1,c=a+2,e=a+3;dst.idx.push_back(a);dst.idx.push_back(c);dst.idx.push_back(b);dst.idx.push_back(b);dst.idx.push_back(c);dst.idx.push_back(e);}};
-  if(cd.hair==1||cd.hair==2||cd.hair==4){
+  if(cd.hair==1||cd.hair==2||cd.hair==4||cd.hair==5){
     std::vector<float> cum;std::vector<int> triIdx;float tot=0;
     for(size_t i=0;i+2<hair.idx.size();i+=3){const SkinVertex &a=hair.v[hair.idx[i]],&b=hair.v[hair.idx[i+1]],&c=hair.v[hair.idx[i+2]];
       V3 e1{b.p[0]-a.p[0],b.p[1]-a.p[1],b.p[2]-a.p[2]},e2{c.p[0]-a.p[0],c.p[1]-a.p[1],c.p[2]-a.p[2]};V3 cr=vcr(e1,e2);tot+=0.5f*std::sqrt(vdot(cr,cr));cum.push_back(tot);triIdx.push_back((int)i);}
@@ -186,25 +204,25 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
       int ti=triIdx[lo];const SkinVertex &A=hair.v[hair.idx[ti]],&B=hair.v[hair.idx[ti+1]],&Cc=hair.v[hair.idx[ti+2]];float u=rnd(),v=rnd();if(u+v>1){u=1-u;v=1-v;}float w=1-u-v;
       P=V3{A.p[0]*w+B.p[0]*u+Cc.p[0]*v,A.p[1]*w+B.p[1]*u+Cc.p[1]*v,A.p[2]*w+B.p[2]*u+Cc.p[2]*v};
       Nn=vnorm(V3{A.n[0]*w+B.n[0]*u+Cc.n[0]*v,A.n[1]*w+B.n[1]*u+Cc.n[1]*v,A.n[2]*w+B.n[2]*u+Cc.n[2]*v});};
-    auto keepOutside=[&](V3 np,float margin){V3 q=vsub(np,hc);V3 qs{q.x/0.088f,q.y/0.108f,q.z/0.108f};float ql=std::sqrt(vdot(qs,qs));float R=1.0f+margin;if(ql<R){float k2=R/std::max(ql,1e-3f);np=V3{hc.x+q.x*k2,hc.y+q.y*k2,hc.z+q.z*k2};}return np;};
+    auto keepOutside=[&](V3 np,float margin){if(cd.hair==5)return np;V3 q=vsub(np,hc);V3 qs{q.x/0.088f,q.y/0.108f,q.z/0.108f};float ql=std::sqrt(vdot(qs,qs));float R=1.0f+margin;if(ql<R){float k2=R/std::max(ql,1e-3f);np=V3{hc.x+q.x*k2,hc.y+q.y*k2,hc.z+q.z*k2};}return np;};
     // ---- groom: guide strands (the "style") -> thousands of child strands with clumping, frizz and depth layers
-    const int K=cd.hair==2?10:8;const int NG=cum.empty()?0:(cd.hair==2?420:560);
+    const int K=cd.hair==5?3:cd.hair==2?10:8;const int NG=cum.empty()?0:(cd.hair==2?420:560);
     struct Guide{V3 root,Nn;std::vector<V3> path;float len;};std::vector<Guide> guides;
     for(int n=0;n<NG;n++){V3 P,Nn;samp(P,Nn);
       float rel=P.y-eyeY;float top=sstep((rel-0.02f)/0.11f);bool front=P.z>headZ+0.012f;bool backNape=P.z<headZ-0.035f;
-      float len;if(cd.hair==2){len=0.12f+0.14f*(0.35f+0.65f*(backNape?1.f:top))+0.02f*(rnd()-0.5f);}else{len=0.036f+0.036f*top;if(front&&top>0.4f)len*=1.20f;if(backNape&&rel<0.0f)len*=0.8f;len+=0.008f*(rnd()-0.5f);}len*=cd.hairLen;
+      float len;if(cd.hair==2){len=0.12f+0.14f*(0.35f+0.65f*(backNape?1.f:top))+0.02f*(rnd()-0.5f);}else{len=0.036f+0.036f*top;if(front&&top>0.4f)len*=1.20f;if(backNape&&rel<0.0f)len*=0.8f;len+=0.008f*(rnd()-0.5f);}if(cd.hair==5)len=(0.0042f+0.0026f*top+0.0008f*(rnd()-0.5f));len*=cd.hairLen;
       V3 fl=vsub(P,crown);fl=vsub(fl,vmul(Nn,vdot(fl,Nn)));fl=vnorm(fl);
       V3 sweep{front?0.85f:0.32f,0.f,0.f};fl=vnorm(vadd(fl,vmul(sweep,top)));
-      float g=cd.hair==2?0.85f:(front?0.12f:0.36f);V3 d=vnorm(vadd(vmul(Nn,0.20f),vmul(fl,0.90f)));
+      float g=cd.hair==5?0.f:cd.hair==2?0.85f:(front?0.12f:0.36f);V3 d=vnorm(vadd(vmul(Nn,0.20f),vmul(fl,0.90f)));
       float ymin=front?eyeY+0.047f:(std::fabs(P.x)>0.055f&&P.z>headZ-0.03f)?eyeY-0.030f:eyeY-0.115f;
       Guide G;G.root=vadd(P,vmul(Nn,0.0015f));G.Nn=Nn;G.len=len;G.path.resize(K);G.path[0]=G.root;float seg=len/(K-1);float curl=(rnd()-0.5f)*0.10f;
       for(int i=1;i<K;i++){float f=(float)i/(K-1);d=vnorm(vadd(d,vadd(vmul(fl,0.10f),V3{curl*std::sin(f*4.f+n),-g*std::pow(f,1.2f)*0.55f,curl*std::cos(f*3.f)})));
-        V3 np=keepOutside(vadd(G.path[i-1],vmul(d,seg)),0.008f);if(np.y<ymin)np.y=ymin+(np.y-ymin)*0.12f;G.path[i]=np;}
+        V3 np=keepOutside(vadd(G.path[i-1],vmul(d,seg)),cd.hair==5?0.001f:0.008f);if(np.y<ymin)np.y=ymin+(np.y-ymin)*0.12f;G.path[i]=np;}
       guides.push_back(G);}
     static const float tintMul[3]={0.80f,1.0f,1.38f};
-    int NCH=guides.empty()?0:(int)((cd.hair==2?17000:24000)*cd.hairDens);
+    int NCH=guides.empty()?0:(int)((cd.hair==2?17000:cd.hair==5?52000:24000)*cd.hairDens);
     for(int n=0;n<NCH;n++){V3 P,Nn;samp(P,Nn);
-      float rel=P.y-eyeY;bool front=P.z>headZ+0.012f;if(front&&rel<0.044f&&rnd()<0.80f)continue;
+      float rel=P.y-eyeY;bool front=P.z>headZ+0.012f;if(cd.hair==5){float pk=std::max(0.f,std::min(1.f,(0.056f-rel)/0.030f));if(front&&rnd()<pk)continue;}else if(front&&rel<0.044f&&rnd()<0.80f)continue;
       int gi=0;float bd=1e9f;for(int q=0;q<(int)guides.size();q++){V3 dv=vsub(guides[q].root,P);float dd=vdot(dv,dv)*(0.7f+0.6f*((q*2654435761u>>8&255)/255.f)*0.0f+0.f);if(dd<bd){bd=dd;gi=q;}}
       const Guide& G=guides[gi];
       float rd=rnd();int depth=rd<0.30f?0:(rd<0.65f?1:2);
@@ -215,13 +233,13 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
       for(int i=0;i<K;i++){float f=(float)i/(K-1);V3 gp=vadd(G.root,vmul(vsub(G.path[i],G.root),lenS));
         float oFac=1.f-(1.f-clump)*std::pow(f,0.8f);V3 q=vadd(gp,vmul(off,oFac));
         q=vadd(q,V3{frz*f*std::sin(ph+f*7.f)+curlA*f*std::sin(f*cf+ph2),frz*f*std::sin(ph2+f*5.f),frz*f*std::cos(ph+f*6.f)+curlA*f*std::cos(f*cf+ph2)});
-        q=keepOutside(q,0.0045f+0.0032f*depth);path[i]=q;}
+        q=keepOutside(q,cd.hair==5?0.0006f+0.0010f*depth:0.0045f+0.0032f*depth);path[i]=q;}
       path[0]=vadd(P,vmul(Nn,0.0008f+0.0016f*depth));
       for(int i=0;i<K;i++)on[i]=vnorm(vsub(path[i],hc));
       buildCard(strands[grp],tipS[grp],path,on,0.00135f*(0.8f+0.4f*rnd()),0.f,1.f,0.65f,depth==0?0.40f:depth==1?0.70f:1.0f,0.50f);
     }
     // flyaways + hairline wisps: single thin strands that break the silhouette
-    int NF=cum.empty()?0:(cd.hair==2?420:330);
+    int NF=(cum.empty()||cd.hair==5)?0:(cd.hair==2?420:330);
     for(int n=0;n<NF;n++){V3 P,Nn;samp(P,Nn);float rel=P.y-eyeY;bool wisp=n%3==0;if(wisp&&(P.z<headZ+0.01f||rel>0.075f))continue;
       V3 fl=vsub(P,crown);fl=vsub(fl,vmul(Nn,vdot(fl,Nn)));fl=vnorm(vadd(vnorm(fl),V3{wisp?0.9f:0.2f,0.f,0.f}));
       V3 rv{rnd()-0.5f,rnd()-0.5f,rnd()-0.5f};V3 d=vnorm(vadd(vadd(vmul(Nn,wisp?0.30f:0.55f),vmul(fl,0.6f)),vmul(V3{rv.x,rv.y*0.5f-0.1f,rv.z},wisp?0.5f:0.9f)));
@@ -399,7 +417,9 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
        v.c[0]=(unsigned char)(255*std::min(1.f,st));v.c[1]=(unsigned char)(255*std::min(1.f,sk));v.c[2]=(unsigned char)(255*std::min(1.f,rd));}}
   }
   Part parts[8]={{&body,skin},{&shirt,cd.col[2]},{&pants,cd.col[3]},{&shoes,cd.col[4]},{&hair,darker(cd.col[1],0.45f)},{&brow,cd.col[1]},{&eyeW,0xe6e1d8},{&iris,cd.irisCol}};
-  for(int i=0;i<8;i++){Mb& m=*parts[i].m;if(m.idx.empty())continue;if(i>0&&i<6&&i!=0)normals(m);ModelMat mm;mm.tex=wt;mm.kind=(i==0?1:i<=3?2:i<=5?3:i==7?4:4);unsigned c=parts[i].col;mm.col[0]=((c>>16)&255)/255.f;mm.col[1]=((c>>8)&255)/255.f;mm.col[2]=(c&255)/255.f;mm.col[3]=1;int mi=(int)out.mats.size();out.mats.push_back(mm);
+  for(int i=0;i<8;i++){Mb& m=*parts[i].m;if(m.idx.empty())continue;if(i>0&&i<6&&i!=0)normals(m);ModelMat mm;mm.tex=wt;mm.kind=(i==0?1:i<=3?2:i<=5?3:i==7?4:4);unsigned c=parts[i].col;mm.col[0]=((c>>16)&255)/255.f;mm.col[1]=((c>>8)&255)/255.f;mm.col[2]=(c&255)/255.f;mm.col[3]=1;if(i==0){   // optional real skin scan: skin/skin_diffuse.png|jpg (MakeHuman UV layout) in the asset or project folder replaces the flat colour
+      for(const std::string& dir:{g_skinTexDir,g_assetDir+"/skin"}){if(dir.empty()||(mm.tex!=wt))break;for(const char* fn:{"skin_diffuse.png","skin_diffuse.jpg","skin_diffuse.jpeg"}){std::string p=dir+"/"+fn;std::ifstream t(p,std::ios::binary);if(!t)continue;int w=0,h=0,c=0;unsigned char* px=stbi_load(p.c_str(),&w,&h,&c,4);if(px){mm.tex=r.createTexture(px,w,h);stbi_image_free(px);mm.col[0]=mm.col[1]=mm.col[2]=1.f;break;}}}}
+    int mi=(int)out.mats.size();out.mats.push_back(mm);
     ModelPrim mp;mp.mesh=r.uploadSkin(m.v,m.idx);mp.mat=mi;mp.cv=m.v;mp.ci=m.idx;out.prims.push_back(std::move(mp));}
   // expression morphs (on the body prim = prim 0)
   struct Mix{const char* name;std::vector<std::pair<const char*,float>> u;};
