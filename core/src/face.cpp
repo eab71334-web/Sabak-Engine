@@ -4,12 +4,14 @@
 #include <cstdint>
 #include <algorithm>
 #include <map>
+#include <memory>
 #include "model.h"
 namespace sk {
 struct FaceState{
   std::vector<int> idx;                      // morph index per kFaceNames entry (-1 if missing)
   std::vector<float> cur,tgtv,out;           // smoothed emotion weights / current emotion target / last written
   std::string emo="neutral";float emoK=0;
+  std::shared_ptr<std::vector<float>> pcm;int rate=24000;float ls=-1,env=0,jawS=0,rndS=0,wideS=0,fricS=0,clsS=0;
   float t=0,nextBlink=1.5f,blinkT=-1,blinkLen=0.2f;bool dbl=false;float lid=0;uint32_t rng=12345;
   float rnd(){rng=rng*1664525u+1013904223u;return (rng>>8)/16777216.f;}
 };
@@ -34,6 +36,9 @@ static const std::map<std::string,W>& presets(){static std::map<std::string,W> P
  {"terrified",{{"eyeWideL",1.f},{"eyeWideR",1.f},{"browInnerUp",1.f},{"browOuterUpL",.7f},{"browOuterUpR",.7f},{"mouthStretchL",.8f},{"mouthStretchR",.8f},{"jawOpen",.5f},{"neckTense",1.f},{"noseDilateL",.6f},{"noseDilateR",.6f}}}};return P;}
 bool ModelInst::hasFaceRig() const{return m&&m->morphIndex("eyeBlinkL")>=0;}
 void ModelInst::setEmotion(const std::string& name,float k){if(!face)face=std::make_shared<FaceState>();if(face->emo==name&&std::fabs(face->emoK-k)<1e-3f)return;face->emo=name;face->emoK=k;}
+void ModelInst::lipSync(std::shared_ptr<std::vector<float>> pcm,int rate){if(!face){face=std::make_shared<FaceState>();face->rng=(uint32_t)(uintptr_t)this*2654435761u+7;face->nextBlink=1.f+face->rnd()*3.f;}face->pcm=pcm;face->rate=rate>0?rate:24000;face->ls=pcm?0.f:-1.f;}
+void ModelInst::lipSyncStop(){if(face){face->pcm.reset();face->ls=-1;}}
+bool ModelInst::lipSyncing() const{return face&&face->pcm&&face->ls>=0;}
 bool ModelInst::faceUpdate(float dt){
   if(!m||m->morphNames.empty())return false;
   if(!face){face=std::make_shared<FaceState>();face->rng=(uint32_t)(uintptr_t)this*2654435761u+7;face->nextBlink=1.f+face->rnd()*3.f;}
@@ -49,6 +54,36 @@ bool ModelInst::faceUpdate(float dt){
   float br=0.5f+0.5f*std::sin(F.t*1.9f);tg[fi("noseDilateL")]=std::min(1.f,tg[fi("noseDilateL")]+br*0.05f);tg[fi("noseDilateR")]=std::min(1.f,tg[fi("noseDilateR")]+br*0.05f);
   tg[fi("mouthSmileL")]=std::min(1.f,tg[fi("mouthSmileL")]+std::max(0.f,n1)*0.04f);
   float a=1.f-std::exp(-dt*7.f);for(int i=0;i<NF;i++)F.cur[i]+=(tg[i]-F.cur[i])*a;
+  // in-engine lip-sync: read the audio being played around "now" and shape the mouth from it (works on any character with the face rig)
+  if(F.pcm&&F.ls>=0){
+    F.ls+=dt;long n=(long)F.pcm->size();long c=(long)(F.ls*F.rate);
+    if(c>=n){F.pcm.reset();F.ls=-1;}
+    else{
+      long w=std::max(64L,(long)(F.rate*0.024f)),s0=std::max(0L,c-w/2),s1=std::min(n,c+w/2);
+      double e2=0,lo=0,hi=0,lp=0;int zc=0;float pv=0;const float* p=F.pcm->data();
+      for(long i=s0;i<s1;i++){float x=p[i];e2+=x*x;lp+=(x-lp)*0.12;lo+=lp*lp;double h=x-lp;hi+=h*h;if(i>s0&&((x>=0)!=(pv>=0)))zc++;pv=x;}
+      float cnt=(float)std::max(1L,s1-s0),rms=(float)std::sqrt(e2/cnt);
+      float zr=zc/(cnt/F.rate)*0.5f;                       // approx dominant frequency in Hz
+      float en=std::min(1.f,rms*5.5f);en=en<0.06f?0.f:(en-0.06f)/0.94f;
+      float hf=(float)(hi/(lo+hi+1e-9));                   // high-frequency share: s, f, sh
+      float fric=std::min(1.f,std::max(0.f,(hf-0.35f)*3.f))*en;
+      float voiced=en*(1.f-fric);
+      float round=voiced*std::min(1.f,std::max(0.f,(1100.f-zr)/700.f));   // low formants: oo / oh
+      float wide=voiced*std::min(1.f,std::max(0.f,(zr-1500.f)/1200.f));   // high formants: ee / eh
+      float jaw=std::pow(en,0.75f)*(1.f-0.55f*fric)*(1.f-0.35f*wide);
+      float k=1.f-std::exp(-dt*26.f);
+      F.jawS+=(jaw-F.jawS)*k;F.rndS+=(round-F.rndS)*k;F.wideS+=(wide-F.wideS)*k;F.fricS+=(fric-F.fricS)*k;F.clsS+=((en<0.02f?1.f:0.f)-F.clsS)*(1.f-std::exp(-dt*18.f));
+    }
+  }
+  if(!F.pcm){float k=1.f-std::exp(-dt*14.f);F.jawS-=F.jawS*k;F.rndS-=F.rndS*k;F.wideS-=F.wideS*k;F.fricS-=F.fricS*k;F.clsS-=F.clsS*k;}
+  if(F.jawS>0.004f||F.rndS>0.004f||F.wideS>0.004f||F.fricS>0.004f||F.clsS>0.004f){
+    auto add=[&](const char* nm,float v){int q=fi(nm);if(q>=0)F.cur[q]=std::min(1.f,std::max(F.cur[q],v));};
+    add("jawOpen",F.jawS*0.85f);add("mouthFunnel",F.rndS*0.8f);add("mouthPucker",F.rndS*0.55f);
+    add("mouthStretchL",F.wideS*0.6f+F.fricS*0.4f);add("mouthStretchR",F.wideS*0.6f+F.fricS*0.4f);
+    add("mouthUpperUpL",F.fricS*0.4f+F.jawS*0.15f);add("mouthUpperUpR",F.fricS*0.4f+F.jawS*0.15f);
+    add("mouthLowerDownL",F.jawS*0.3f);add("mouthLowerDownR",F.jawS*0.3f);
+    if(F.pcm)add("mouthClose",F.clsS*0.7f*(1.f-F.jawS));
+  }
   // blink: fast close, slower open; heavy emotions blink less, tired more
   float blink=0;
   if(F.blinkT<0){F.nextBlink-=dt;if(F.nextBlink<=0){F.blinkT=0;F.blinkLen=0.2f+F.rnd()*0.05f;F.dbl=F.rnd()<0.18f;}}
