@@ -15,7 +15,7 @@ layout(location=2) in vec2 aUV; layout(location=3) in uvec4 aJ; layout(location=
 #else
 layout(location=2) in vec3 aCol;
 #endif
-uniform mat4 uModel,uVP,uLightVP; uniform vec3 uTint; uniform vec4 uSway;
+uniform mat4 uModel,uVP,uLightVP; uniform vec3 uTint; uniform vec4 uSway; uniform vec4 uHC[6]; uniform float uHT;
 out vec3 vW; out vec3 vN; out vec3 vC; out vec4 vL; out vec2 vUV; out vec3 vVC;
 #ifdef SKIN
 vec4 qm(vec4 a,vec4 b){return vec4(a.w*b.xyz+b.w*a.xyz+cross(a.xyz,b.xyz),a.w*b.w-dot(a.xyz,b.xyz));}
@@ -36,7 +36,7 @@ bool dqs(vec3 p,vec3 n,out vec3 op,out vec3 on){
 #endif
 void main(){
 #ifdef SKIN
-  mat4 sm=uJ[aJ.x]*aW.x+uJ[aJ.y]*aW.y+uJ[aJ.z]*aW.z+uJ[aJ.w]*aW.w; vec4 lp=sm*vec4(aPos,1.0); vec3 ln=mat3(sm)*aNrm; {vec3 dp,dn; if(dqs(aPos,aNrm,dp,dn)){lp.xyz=mix(lp.xyz,dp,0.85); ln=normalize(mix(ln,dn,0.85));}} lp.xyz+=uSway.xyz*uSway.w*pow(aUV.y,1.5); vC=uTint; vVC=aVC.rgb; vUV=aUV;
+  mat4 sm=uJ[aJ.x]*aW.x+uJ[aJ.y]*aW.y+uJ[aJ.z]*aW.z+uJ[aJ.w]*aW.w; vec4 lp=sm*vec4(aPos,1.0); vec3 ln=mat3(sm)*aNrm; {vec3 dp,dn; if(dqs(aPos,aNrm,dp,dn)){lp.xyz=mix(lp.xyz,dp,0.85); ln=normalize(mix(ln,dn,0.85));}} if(uSway.w>0.5){ float hf=aUV.y; float lenK=aVC.b; float hph=fract(aVC.r*255.0*1.618); float lag=pow(hf,1.5)*lenK*(0.85+0.3*hph); vec3 sw=uSway.xyz; lp.xyz+=sw*lag; lp.y-=0.5*dot(sw.xz,sw.xz)/max(lenK*0.25,0.03)*pow(hf,3.0)*lenK; lp.xyz+=0.0015*lenK*pow(hf,2.0)*vec3(sin(uHT*3.1+hph*6.28+hf*4.0),0.3*sin(uHT*2.1+hph*9.0),cos(uHT*2.7+hph*6.28)); for(int ci=0;ci<6;ci++){ vec3 dd=lp.xyz-uHC[ci].xyz; float ll=length(dd); float rr=uHC[ci].w; if(rr>0.0&&ll<rr&&ll>1e-4) lp.xyz=uHC[ci].xyz+dd/ll*rr; } } vC=uTint; vVC=aVC.rgb; vUV=aUV;
 #else
   vec4 lp=vec4(aPos,1.0); vec3 ln=aNrm; vC=pow(aCol*uTint,vec3(2.2)); vUV=vec2(0.0); vVC=vec3(1.0);
 #endif
@@ -101,7 +101,7 @@ void main(){ vec3 albedo=vC;
     else if(uKind==16||uKind==17){ vec3 px=dFdx(vW),py=dFdy(vW); vec2 ua=dFdx(vUV),ub=dFdy(vUV); float det=ua.x*ub.y-ua.y*ub.x; vec3 Tt=vec3(0.0,-1.0,0.0); if(abs(det)>1e-12) Tt=normalize((py*ua.x-px*ub.x)/det);
       vec3 Hh=normalize(normalize(uSun)+normalize(uCam-vW)); vec3 T1=normalize(Tt+N*0.10), T2=normalize(Tt-N*0.18);
       float s1=sqrt(max(1.0-pow(dot(T1,Hh),2.0),0.0)), s2=sqrt(max(1.0-pow(dot(T2,Hh),2.0),0.0));
-      float sp=0.55+0.9*vn(vUV*vec2(260.0,22.0)); kk1=pow(s1,110.0)*sp; kk2=pow(s2,38.0)*(0.6+0.8*vn(vUV*vec2(90.0,10.0)));
+      float sp=0.55+0.9*vn(vUV*vec2(260.0,22.0)); kk1=pow(s1,110.0)*sp*(0.75+0.5*vn(vUV*vec2(900.0,60.0))); kk2=pow(s2,38.0)*(0.6+0.8*vn(vUV*vec2(90.0,10.0)));
       N=normalize(N+normalize(cross(Tt,N))*(vUV.x-0.5)*1.1); specK=0.0; sheen=0.0; albedo*=0.88+0.24*vn(vUV*vec2(40.0,6.0)); if(uSk.w>=0.0){ float md=uSk.w>=2.0?1.0:0.0; float mxv=uSk.w-2.0*md; float tt=vVC.g; float k=md>0.5?1.0-smoothstep(mxv-0.35,mxv+0.15,tt):smoothstep(1.0-mxv-0.35,1.0-mxv+0.15,tt); float varK=clamp(dot(albedo,vec3(0.30,0.59,0.11))/max(dot(uBase.rgb,vec3(0.30,0.59,0.11)),0.03),0.4,1.6); albedo=mix(albedo,uSk.rgb*varK,k); } { float mx=max(albedo.r,max(albedo.g,albedo.b)),mn=min(albedo.r,min(albedo.g,albedo.b)); float lumH=dot(albedo,vec3(0.30,0.59,0.11)); float warm=max(clamp((mx-mn)*3.0,0.0,1.0),clamp(1.0-lumH*2.5,0.0,1.0)); albedo=pow(albedo,vec3(0.78))*mix(vec3(1.0),vec3(1.25,1.05,0.85),warm)*vVC.r; albedo=min(albedo,vec3(0.74)); albedo*=0.84+0.22*smoothstep(0.0,0.9,vVC.g); } hairAO=vVC.r; }
     else if(uKind==14||uKind==15){ float hgt=dot(tc.rgb,vec3(0.30,0.59,0.11)); vec3 dpx=dFdx(vW),dpy=dFdy(vW); vec2 dh=vec2(dFdx(hgt),dFdy(hgt))*(uKind==15?1.2:0.7); vec3 R1=cross(dpy,N),R2=cross(N,dpx); float det=dot(dpx,R1); if(abs(det)>1e-12){ vec3 gr=sign(det)*(dh.x*R1+dh.y*R2); N=normalize(abs(det)*N-gr); }
       if(uKind==14){ specK=0.42; specP=64.0; sheen=0.08; } else { specK=0.05; specP=10.0; sheen=0.65; albedo*=0.92+0.16*vn(vUV*60.0); } }
@@ -120,7 +120,7 @@ void main(){ vec3 albedo=vC;
   float wrapT=clamp((dot(N,L)+0.5)/1.5,0.0,1.0); col+=albedo*vec3(0.95,0.28,0.16)*sssK*max(wrapT-ndl,0.0)*0.9*sh+albedo*vec3(0.9,0.3,0.2)*sssK*fres*0.12;
   col+=vec3(0.5,0.55,0.6)*sheen*fres*0.5; col+=(mix(vec3(1.0,0.95,0.88),albedo*2.2,0.35)*kk1*0.85+albedo*2.6*kk2*0.60)*sh*hairAO*smoothstep(-0.05,0.45,dot(N,L));
 #ifdef SKIN
-  if(uKind>=16){ col+=albedo*vec3(1.0,0.55,0.25)*pow(max(dot(-L,V),0.0),3.0)*0.35*hairAO; }
+  if(uKind>=16){ float lumS=dot(albedo,vec3(0.30,0.59,0.11)); vec3 trCol=mix(vec3(1.0,0.60,0.32),vec3(1.0,0.92,0.82),smoothstep(0.25,0.6,lumS)); float tr=pow(max(dot(-L,V),0.0),3.0); col+=albedo*trCol*tr*0.55*hairAO*(0.35+0.65*sh); col+=albedo*0.10*hairAO*(0.5+0.5*smoothstep(-0.4,0.6,dot(N,L))); }
 #endif
 #ifdef SKIN
   if(uKind==5){ vec2 cell=floor(vUV*420.0); float hh=h21(cell); vec3 fn=normalize(N+(vec3(h21(cell+3.1),h21(cell+7.7),h21(cell+11.3))-0.5)*1.1); col+=albedo*2.2*pow(max(dot(fn,H),0.0),36.0)*step(0.5,hh)*sh*0.14; col+=vec3(1.0)*pow(max(dot(N,H),0.0),420.0)*1.4*sh; }
@@ -139,9 +139,9 @@ void main(){ vec3 albedo=vC;
 static const char* SVS=R"(#version 300 es
 layout(location=0) in vec3 aPos;
 #ifdef SKIN
-layout(location=2) in vec2 aUV; layout(location=3) in uvec4 aJ; layout(location=4) in vec4 aW; uniform mat4 uJ[128]; out vec2 vUV;
+layout(location=2) in vec2 aUV; layout(location=3) in uvec4 aJ; layout(location=4) in vec4 aW; uniform mat4 uJ[128]; layout(location=5) in vec4 aVC; out vec2 vUV;
 #endif
-uniform mat4 uModel,uLightVP; uniform vec4 uSway;
+uniform mat4 uModel,uLightVP; uniform vec4 uSway; uniform vec4 uHC[6]; uniform float uHT;
 #ifdef SKIN
 vec4 qm(vec4 a,vec4 b){return vec4(a.w*b.xyz+b.w*a.xyz+cross(a.xyz,b.xyz),a.w*b.w-dot(a.xyz,b.xyz));}
 vec4 m2q(mat4 M){float tr=M[0][0]+M[1][1]+M[2][2];vec4 q;
@@ -161,7 +161,7 @@ bool dqs(vec3 p,vec3 n,out vec3 op,out vec3 on){
 #endif
 void main(){
 #ifdef SKIN
-  mat4 sm=uJ[aJ.x]*aW.x+uJ[aJ.y]*aW.y+uJ[aJ.z]*aW.z+uJ[aJ.w]*aW.w; vUV=aUV; vec4 sp=sm*vec4(aPos,1.0); {vec3 dp,dn; if(dqs(aPos,vec3(0.0,1.0,0.0),dp,dn))sp.xyz=mix(sp.xyz,dp,0.85);} sp.xyz+=uSway.xyz*uSway.w*pow(aUV.y,1.5); gl_Position=uLightVP*uModel*sp;
+  mat4 sm=uJ[aJ.x]*aW.x+uJ[aJ.y]*aW.y+uJ[aJ.z]*aW.z+uJ[aJ.w]*aW.w; vUV=aUV; vec4 sp=sm*vec4(aPos,1.0); {vec3 dp,dn; if(dqs(aPos,vec3(0.0,1.0,0.0),dp,dn))sp.xyz=mix(sp.xyz,dp,0.85);} if(uSway.w>0.5){ float hf=aUV.y; float lenK=aVC.b; float hph=fract(aVC.r*255.0*1.618); float lag=pow(hf,1.5)*lenK*(0.85+0.3*hph); vec3 sw=uSway.xyz; sp.xyz+=sw*lag; sp.y-=0.5*dot(sw.xz,sw.xz)/max(lenK*0.25,0.03)*pow(hf,3.0)*lenK; sp.xyz+=0.0015*lenK*pow(hf,2.0)*vec3(sin(uHT*3.1+hph*6.28+hf*4.0),0.3*sin(uHT*2.1+hph*9.0),cos(uHT*2.7+hph*6.28)); for(int ci=0;ci<6;ci++){ vec3 dd=sp.xyz-uHC[ci].xyz; float ll=length(dd); float rr=uHC[ci].w; if(rr>0.0&&ll<rr&&ll>1e-4) sp.xyz=uHC[ci].xyz+dd/ll*rr; } } gl_Position=uLightVP*uModel*sp;
 #else
   gl_Position=uLightVP*uModel*vec4(aPos,1.0);
 #endif
@@ -247,9 +247,9 @@ void Renderer::render(const std::vector<DrawItem>& items,const std::vector<SkinD
   glUniformMatrix4fv(glGetUniformLocation(shProg_,"uLightVP"),1,GL_FALSE,lightVP_.m);
   int uM=glGetUniformLocation(shProg_,"uModel");
   for(auto&it:items){if(!it.castShadow)continue;auto&g=meshes_[it.mesh];glBindVertexArray(g.vao);glUniformMatrix4fv(uM,1,GL_FALSE,it.model.m);glDrawElements(GL_TRIANGLES,g.count,GL_UNSIGNED_INT,0);}
-  if(!skin.empty()){glUseProgram(skinShProg_);glUniformMatrix4fv(glGetUniformLocation(skinShProg_,"uLightVP"),1,GL_FALSE,lightVP_.m);int sM=glGetUniformLocation(skinShProg_,"uModel"),sJ=glGetUniformLocation(skinShProg_,"uJ"),sMk=glGetUniformLocation(skinShProg_,"uMask"),sSw=glGetUniformLocation(skinShProg_,"uSway");
+  if(!skin.empty()){glUseProgram(skinShProg_);glUniformMatrix4fv(glGetUniformLocation(skinShProg_,"uLightVP"),1,GL_FALSE,lightVP_.m);int sM=glGetUniformLocation(skinShProg_,"uModel"),sJ=glGetUniformLocation(skinShProg_,"uJ"),sMk=glGetUniformLocation(skinShProg_,"uMask"),sSw=glGetUniformLocation(skinShProg_,"uSway"),sHC=glGetUniformLocation(skinShProg_,"uHC"),sHT=glGetUniformLocation(skinShProg_,"uHT");
     glActiveTexture(GL_TEXTURE1);glUniform1i(glGetUniformLocation(skinShProg_,"uTex"),1);
-    for(auto&s:skin){if(s.kind==6||s.kind==13)continue;auto&g=skinMeshes_[s.mesh];glBindVertexArray(g.vao);glUniformMatrix4fv(sM,1,GL_FALSE,s.model.m);glUniformMatrix4fv(sJ,s.nj,GL_FALSE,s.joints);glUniform1f(sMk,s.mask?1.f:0.f);glUniform4f(sSw,s.sway[0],s.sway[1],s.sway[2],s.kind==16?1.f:0.f);glBindTexture(GL_TEXTURE_2D,s.tex);glDrawElements(GL_TRIANGLES,g.count,GL_UNSIGNED_INT,0);}
+    for(auto&s:skin){if(s.kind==6||s.kind==13)continue;auto&g=skinMeshes_[s.mesh];glBindVertexArray(g.vao);glUniformMatrix4fv(sM,1,GL_FALSE,s.model.m);glUniformMatrix4fv(sJ,s.nj,GL_FALSE,s.joints);glUniform1f(sMk,s.mask?1.f:0.f);glUniform4f(sSw,s.sway[0],s.sway[1],s.sway[2],s.kind==16?1.f:0.f);glUniform4fv(sHC,6,&s.hc[0][0]);glUniform1f(sHT,s.hairT);glBindTexture(GL_TEXTURE_2D,s.tex);glDrawElements(GL_TRIANGLES,g.count,GL_UNSIGNED_INT,0);}
     glActiveTexture(GL_TEXTURE0);}
   glDisable(GL_POLYGON_OFFSET_FILL);
   // 2) main pass
@@ -267,9 +267,9 @@ void Renderer::render(const std::vector<DrawItem>& items,const std::vector<SkinD
   if(!skin.empty()){glUseProgram(skinProg_);glUniformMatrix4fv(glGetUniformLocation(skinProg_,"uVP"),1,GL_FALSE,vp.m);glUniformMatrix4fv(glGetUniformLocation(skinProg_,"uLightVP"),1,GL_FALSE,lightVP_.m);
     glUniform3f(glGetUniformLocation(skinProg_,"uFog"),studio_?0.035f:0.74f,studio_?0.040f:0.78f,studio_?0.050f:0.84f);glUniform3f(glGetUniformLocation(skinProg_,"uSun"),sunDir_.x,sunDir_.y,sunDir_.z);glUniform3f(glGetUniformLocation(skinProg_,"uCam"),camPos_.x,camPos_.y,camPos_.z);
     glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,shTex_);glUniform1i(glGetUniformLocation(skinProg_,"uShadow"),0);glUniform1i(glGetUniformLocation(skinProg_,"uTex"),1);
-    int kM=glGetUniformLocation(skinProg_,"uModel"),kJ=glGetUniformLocation(skinProg_,"uJ"),kT=glGetUniformLocation(skinProg_,"uTint"),kB=glGetUniformLocation(skinProg_,"uBase"),kMk=glGetUniformLocation(skinProg_,"uMask"),kK=glGetUniformLocation(skinProg_,"uKind"),kSw=glGetUniformLocation(skinProg_,"uSway"),kSk=glGetUniformLocation(skinProg_,"uSk");
+    int kM=glGetUniformLocation(skinProg_,"uModel"),kJ=glGetUniformLocation(skinProg_,"uJ"),kT=glGetUniformLocation(skinProg_,"uTint"),kB=glGetUniformLocation(skinProg_,"uBase"),kMk=glGetUniformLocation(skinProg_,"uMask"),kK=glGetUniformLocation(skinProg_,"uKind"),kSw=glGetUniformLocation(skinProg_,"uSway"),kHC=glGetUniformLocation(skinProg_,"uHC"),kHT=glGetUniformLocation(skinProg_,"uHT"),kSk=glGetUniformLocation(skinProg_,"uSk");
     for(int pass=0;pass<2;pass++){if(pass==1){glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);}
-    for(auto&s:skin){if((s.kind==6||s.kind==13)!=(pass==1))continue;auto&g=skinMeshes_[s.mesh];glBindVertexArray(g.vao);glUniformMatrix4fv(kM,1,GL_FALSE,s.model.m);glUniformMatrix4fv(kJ,s.nj,GL_FALSE,s.joints);glUniform3f(kT,s.tint.x,s.tint.y,s.tint.z);glUniform4fv(kB,1,s.col);bool a2c=s.mask&&curMsOn_&&s.kind>=16;glUniform1f(kMk,s.mask?(a2c?2.f:1.f):0.f);glUniform1i(kK,s.kind);glUniform4fv(kSk,1,s.skp);glUniform4f(kSw,s.sway[0],s.sway[1],s.sway[2],s.kind==16?1.f:0.f);
+    for(auto&s:skin){if((s.kind==6||s.kind==13)!=(pass==1))continue;auto&g=skinMeshes_[s.mesh];glBindVertexArray(g.vao);glUniformMatrix4fv(kM,1,GL_FALSE,s.model.m);glUniformMatrix4fv(kJ,s.nj,GL_FALSE,s.joints);glUniform3f(kT,s.tint.x,s.tint.y,s.tint.z);glUniform4fv(kB,1,s.col);bool a2c=s.mask&&curMsOn_&&s.kind>=16;glUniform1f(kMk,s.mask?(a2c?2.f:1.f):0.f);glUniform1i(kK,s.kind);glUniform4fv(kSk,1,s.skp);glUniform4f(kSw,s.sway[0],s.sway[1],s.sway[2],s.kind==16?1.f:0.f);glUniform4fv(kHC,6,&s.hc[0][0]);glUniform1f(kHT,s.hairT);
       glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,s.tex);if(a2c)glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);glDrawElements(GL_TRIANGLES,g.count,GL_UNSIGNED_INT,0);if(a2c)glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);stats.draws++;stats.tris+=g.count/3;}
     }glDisable(GL_BLEND);glDepthMask(GL_TRUE);
     glActiveTexture(GL_TEXTURE0);}

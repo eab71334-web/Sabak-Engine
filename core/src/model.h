@@ -66,6 +66,7 @@ struct ModelInst {
   void ragdollStart(Vec3 impulse=Vec3{0,0,0},const std::string& hitRole="hips"); void ragdollStop(); bool ragdollOn() const;
   void updateCore(float dt,float speed); void postBase(std::vector<TRS>& p);
   void update(float dt,float speed=1.f);
+  std::shared_ptr<struct HairPhys> hairP; float hSway[3]={0,0,0}; float hCol[6][4]={{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0}}; float hClock=0; void hairStep(const Mat4& w,float dt,Vec3 wind={0,0,0});
   void evaluate();
 };
 void quatToEuler(const float* q,Vec3& deg);
@@ -76,8 +77,8 @@ extern const HumanSlider kHumanSliders[24];
 bool humanAvailable();
 struct CharDef { std::string name="Character"; bool human=true; float ex[6]={0,0,0,0,0,0}; float hv[40]={0.85f,0.12f,0.5f,0.5f,0.5f,0,0,1,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f};   // hv[0..7]=gender,age,muscle,weight,-,african,asian,caucasian; hv[8+k]=detail sliders float ex[6]={0,0,0,0,0,0};   // expression sliders (not saved): smile, mouth, blink, brows up, angry, sad
   // Hair brush ("Painted" style): sparse density grid in model space (cell 4 mm). 0 = no hair, 1 = full density.
-  unsigned char hairMode[8]={0,0,0,0,0,0,0,0}; float hairMix[8]={0.3f,0.3f,0.3f,0.3f,0.3f,0.3f,0.3f,0.3f};   // gradient mode: 0 streaks,1 ombre (tip),2 roots; amount
-  unsigned hairCol[8]={0,0,0,0,0,0,0,0},hairCol2[8]={0,0,0,0,0,0,0,0};   // main + highlight colour per brush type;   // per brush type colour, 0 = character hair colour
+  unsigned char hairMode[10]={0,0,0,0,0,0,0,0,0,0}; float hairMix[10]={0.3f,0.3f,0.3f,0.3f,0.3f,0.3f,0.3f,0.3f,0.3f,0.3f};   // gradient mode: 0 streaks,1 ombre (tip),2 roots; amount
+  unsigned hairCol[10]={0,0,0,0,0,0,0,0,0,0},hairCol2[10]={0,0,0,0,0,0,0,0,0,0};   // main + highlight colour per brush type;   // per brush type colour, 0 = character hair colour
   std::map<long long,float> hmap;   // value = 2*brushType + density(0..1)
   static long long hkey(int ix,int iy,int iz){return ((long long)(ix+512)<<20)|((long long)(iy+256)<<10)|(long long)(iz+512);}
   static void hdec(float v,int& t,float& d){t=(int)std::floor(v*0.5f);d=v-2.f*t;}
@@ -85,6 +86,13 @@ struct CharDef { std::string name="Character"; bool human=true; float ex[6]={0,0
     for(int a=-1;a<=1;a++)for(int b=-1;b<=1;b++)for(int c=-1;c<=1;c++){auto it=hmap.find(hkey(ix+a,iy+b,iz+c));if(it!=hmap.end()){int t;float d;hdec(it->second,t,d);float w=d*((a==0&&b==0&&c==0)?1.f:((a*a+b*b+c*c)==1?0.85f:0.65f));if(w>best){best=w;bt=t;}}} if(type)*type=bt; return best;}
   void hairDab(float x,float y,float z,float amt,int type=0){ int ix=(int)std::floor(x/0.004f),iy=(int)std::floor(y/0.004f),iz=(int)std::floor(z/0.004f); long long k=hkey(ix,iy,iz);auto it=hmap.find(k);int t=type;float d=0.f;if(it!=hmap.end()){int t0;hdec(it->second,t0,d);t=amt>0?type:t0;}
     d=std::max(0.f,std::min(1.f,d+amt)); if(d<=0.001f){if(it!=hmap.end())hmap.erase(k);}else hmap[k]=2.f*t+d; }
+  // grooming: flow map (comb), parting, ponytail/braid tie point
+  std::map<long long,unsigned> fmap; float partX=-9.f; bool hasTie=false; float tie[3]={0,0,0};
+  bool flowAt(float x,float y,float z,float* o) const{ if(fmap.empty())return false; int ix=(int)std::floor(x/0.004f),iy=(int)std::floor(y/0.004f),iz=(int)std::floor(z/0.004f); float sx=0,sy=0,sz=0,sw=0;
+    for(int a=-1;a<=1;a++)for(int b=-1;b<=1;b++)for(int c=-1;c<=1;c++){auto it=fmap.find(hkey(ix+a,iy+b,iz+c));if(it!=fmap.end()){unsigned u=it->second;float w=(a==0&&b==0&&c==0)?1.f:0.6f;sx+=((int)(u&255)-127.f)/127.f*w;sy+=((int)((u>>8)&255)-127.f)/127.f*w;sz+=((int)((u>>16)&255)-127.f)/127.f*w;sw+=w;}}
+    if(sw<=0.f)return false; float l=std::sqrt(sx*sx+sy*sy+sz*sz); if(l<1e-4f)return false; o[0]=sx/l;o[1]=sy/l;o[2]=sz/l; return true;}
+  void flowDab(float x,float y,float z,const float* d,float amt){ long long k=hkey((int)std::floor(x/0.004f),(int)std::floor(y/0.004f),(int)std::floor(z/0.004f)); float cx=0,cy=0,cz=0; auto it=fmap.find(k); if(it!=fmap.end()){unsigned u=it->second;cx=((int)(u&255)-127.f)/127.f;cy=((int)((u>>8)&255)-127.f)/127.f;cz=((int)((u>>16)&255)-127.f)/127.f;}
+    cx+=(d[0]-cx)*amt;cy+=(d[1]-cy)*amt;cz+=(d[2]-cz)*amt; auto q=[](float v){int i=(int)std::lround(v*127.f+127.f);return (unsigned)std::max(0,std::min(254,i));}; fmap[k]=q(cx)|(q(cy)<<8)|(q(cz)<<16);}
   bool hiRig=false; unsigned irisCol=0x4a2f1c; float xs[48]; float skinP[4]={0.f,0.f,1.f,0.5f}; CharDef(){for(float& v:xs)v=0.5f;}  /*xs=face-detail sliders; skinP=freckles,wrinkles,stubble,oil*/ std::vector<std::pair<std::string,float>> xt; float hairLen=1.f,hairDens=1.f,hairCurl=0.f,hairClump=0.3f,hairFrizz=1.f,browK=1.f; int beard=0;   // Hair Studio (not saved)
   float height=1.8f,build=0.5f,muscle=0.4f,head=0.5f,shoulder=0.5f; int hair=1,outfit=0; unsigned col[5]={0xd9a07a,0x3a2418,0x3b6fb6,0x2d3340,0x1c1c1c};   // colors: skin, hair, shirt, pants, shoes
   bool save(const std::string& path) const; bool load(const std::string& path); };

@@ -75,15 +75,15 @@ void App::crUpdate(float dt){if(!crEd_)return;crT_+=dt;if(crDirty_&&crT_>0.12f){
 bool App::crPointer(int type,int id,float px,float py){if(!crEd_)return false;float s=ui.s();float x=px/s,y=py/s;
   auto setFrom=[&](int i){int sl=SLT[crPage_][i].slot;if(sl==-2)return;float t=std::max(0.f,std::min(1.f,(x-18)/208.f));slotSet(cr_,sl,t);crDirty_=true;};
   if(crBrush_){float by0=H_/s-58;auto colSet=[&](int i){float sx0=256+104+i*98.f;float t=std::max(0.f,std::min(1.f,(x-sx0)/84.f));crHSV_[i]=t;unsigned u=hsvPack(crHSV_[0],crHSV_[1],crHSV_[2]);(crHi_?cr_.hairCol2:cr_.hairCol)[crBrushT_]=u;};
-    if(type==0&&crColDrag_<0)for(int i=0;i<3;i++){float sx0=256+104+i*98.f;if(x>=sx0-6&&x<=sx0+90&&y>=by0-110&&y<=by0-86){crColDrag_=i;crColId_=id;colSet(i);return true;}}
-    if(type==0&&crColDrag_<0&&x>=256+196&&x<=256+316&&y>=by0-138&&y<=by0-114){crColDrag_=3;crColId_=id;}
+    if(crColOpen_&&type==0&&crColDrag_<0)for(int i=0;i<3;i++){float sx0=256+104+i*98.f;if(x>=sx0-6&&x<=sx0+90&&y>=by0-142&&y<=by0-118){crColDrag_=i;crColId_=id;colSet(i);return true;}}
+    if(crColOpen_&&type==0&&crColDrag_<0&&x>=256+196&&x<=256+316&&y>=by0-170&&y<=by0-146){crColDrag_=3;crColId_=id;}
     if((type==0||type==1)&&id==crColId_&&crColDrag_==3){cr_.hairMix[crBrushT_]=std::max(0.f,std::min(1.f,(x-(256+204))/100.f));return true;}
     if(type==1&&id==crColId_&&crColDrag_>=0){colSet(crColDrag_);return true;}
     if(type==2&&id==crColId_&&crColDrag_>=0){crColDrag_=-1;crColId_=-1;crDirty_=true;crT_=1;return true;}
-    float vx=W_/s;bool inView=x>250&&x<vx-176&&y>44&&y<H_/s-208;
-    if(type==0&&inView&&crBrushId_<0){crBrushId_=id;crPaint(px,py);return true;}
+    float vx=W_/s;bool inView=x>250&&x<vx-176&&y>44&&y<H_/s-(crColOpen_?244.f:140.f);
+    if(type==0&&inView&&crBrushId_<0){crBrushId_=id;crLX_=-1;crPaint(px,py);return true;}
     if(type==1&&id==crBrushId_){crPaint(px,py);return true;}
-    if(type==2&&id==crBrushId_){crBrushId_=-1;if(crPainted_){crPainted_=false;crDirty_=true;crT_=1;}return true;}}
+    if(type==2&&id==crBrushId_){crBrushId_=-1;crLX_=-1;if(crPainted_){crPainted_=false;crDirty_=true;crT_=1;}return true;}}
   float ex0=W_-92.f,exw=74.f;
   auto setEx=[&](int i){float t=std::max(0.f,std::min(1.f,(x-ex0)/exw));cr_.ex[i]=t;if(Entity* e=crEntity()){if(Model* m=modelFor(e->asset)){m->morphW.assign(cr_.ex,cr_.ex+6);m->applyMorphs(*r_);}}};
   if(type==0){for(int i=0;i<6;i++){float ry=243+i*20;if(x>=ex0-72&&x<=ex0+exw+8&&y>=ry&&y<=ry+20){crDrag_=10+i;crDragId_=id;setEx(i);return true;}}}
@@ -100,10 +100,14 @@ void App::crTap(int id){Entity* e=crEntity();if(!e)return;std::string dir=cur_>=
   if(id==704){cr_.save(charDir(dir)+"/"+cr_.name+".char");int n=1;while(fs::exists(charDir(dir)+"/C"+std::to_string(n)+".char"))n++;CharDef d;d.name="C"+std::to_string(n);d.save(charDir(dir)+"/"+d.name+".char");crSwitch(d.name);toast("New character created");return;}
   if(id==705){if(names.size()>1){std::error_code ec;fs::remove(charDir(dir)+"/"+cr_.name+".char",ec);std::string old=cr_.name;names=charNames(dir);crSwitch(names[0]);toast("Deleted "+old);}else toast("Keep at least one character");return;}
   if(id==760){crBrush_=!crBrush_;if(crBrush_&&cr_.hair!=6){cr_.hair=6;crDirty_=true;crT_=1;}if(crBrush_&&ecDist_>=2.f){Model* m=modelFor(e->asset);Vec3 p=scene_.worldPos(e->id);float h=m?m->height:1.8f;ecTarget_={p.x,p.y+h*0.925f,p.z};ecDist_=0.75f;ecYaw_=0.f;ecPitch_=0.02f;}return;}
+  if(id==800){crComb_=!crComb_;if(crComb_)crTie_=false;return;}
+  if(id==801){crTie_=!crTie_;if(crTie_)crComb_=false;return;}
+  if(id==802){crColOpen_=!crColOpen_;return;}
+  if(id>=810&&id<=813){static const float PX[4]={-0.03f,0.f,0.03f,-9.f};cr_.partX=PX[id-810];crDirty_=true;crT_=1;return;}
   if(id>=796&&id<=798){cr_.hairMode[crBrushT_]=(unsigned char)(id-796);crDirty_=true;crT_=1;return;}
   if(id==794||id==795){crHi_=id==795;unsigned cc=(crHi_?cr_.hairCol2:cr_.hairCol)[crBrushT_];rgb2hsv(cc?cc:cr_.col[1],crHSV_);return;}
   if(id>=780&&id<793){unsigned nc=id==780?0u:HAIR_P[id-781];(crHi_?cr_.hairCol2:cr_.hairCol)[crBrushT_]=nc;rgb2hsv(nc?nc:cr_.col[1],crHSV_);crDirty_=true;crT_=1;return;}
-  if(id>=770&&id<778){crBrushT_=id-770;{unsigned cc=(crHi_?cr_.hairCol2:cr_.hairCol)[crBrushT_];rgb2hsv(cc?cc:cr_.col[1],crHSV_);}if(!crBrush_)crBrush_=true;return;}
+  if(id>=770&&id<780){crBrushT_=id-770;{unsigned cc=(crHi_?cr_.hairCol2:cr_.hairCol)[crBrushT_];rgb2hsv(cc?cc:cr_.col[1],crHSV_);}if(!crBrush_)crBrush_=true;return;}
   if(id==761||id==762){crBrushR_=clampf(crBrushR_*(id==762?1.25f:0.8f),0.008f,0.07f);return;}
   if(id==763||id==764){cr_.hairLen=clampf(cr_.hairLen*(id==764?1.3f:0.77f),0.3f,3.f);crDirty_=true;crT_=1;return;}
   if(id==765){crErase_=!crErase_;return;}
@@ -141,16 +145,22 @@ void App::drawCreator(float W,float H){
     drawToolBtn(751,x+10,y+68,w-20,26,"Export GLB");drawToolBtn(752,x+10,y+98,w-20,26,"Save");drawToolBtn(753,x+10,y+128,w-20,26,"Randomize");}
   { float w=164,x=W-w-6,y=222,h=H-222-28;ui.shadow(x,y+2,w,h,5,10,Col::hex(0,0.35f));ui.rrect(x,y,w,h,5,BG1.with(0.96f),BG1.with(0.96f));ui.ring(x,y,w,h,5,1,LINE);ui.rrect(x+1,y+1,w-2,18,4,BG2,BG2);ui.text("EXPRESSION",x+12,y+5,10,TXT2,F_BOLD);drawToolBtn(754,x+w-58,y+2,54,16,ecDist_<2.f?"Body cam":"Face cam");
     for(int i=0;i<6;i++){float ry=243+i*20;ui.text(EX_N[i],x+10,ry+2,9.5f,TXT2,F_BOLD);float t=cr_.ex[i];ui.rrect(x+78,ry+7,w-90,5,2,BG0,BG0);ui.rrect(x+78,ry+7,(w-90)*t,5,2,ACC,ACC);ui.circle(x+78+(w-90)*t,ry+9.5f,6,WHITE,WHITE);}}
-  { static const char* BN[8]={"Short","Thick","Long","Woman","Curly","Dots","Spiky","Afro"};float bx=256,by=H-58;ui.rrect(bx-6,by-144,W-bx-182,174,5,BG1.with(0.94f),BG1.with(0.94f));ui.ring(bx-6,by-144,W-bx-182,174,5,1,LINE);
-    {static const char* MN[3]={"Streaks","Ombre","Roots"};for(int i=0;i<3;i++)drawToolBtn(796+i,bx+i*62,by-140,60,22,MN[i],cr_.hairMode[crBrushT_]==i);ui.text("Amount",bx+196,by-134,9.5f,TXT2,F_BOLD);float ax=bx+248,aw=100;ui.rrect(ax,by-131,aw,5,2,BG0,BG0);ui.rrect(ax,by-131,aw*cr_.hairMix[crBrushT_],5,2,ACC,ACC);ui.circle(ax+aw*cr_.hairMix[crBrushT_],by-128.5f,6,WHITE,WHITE);}
-    drawToolBtn(794,bx,by-108,48,22,"Main",!crHi_);drawToolBtn(795,bx+50,by-108,48,22,"Light",crHi_);
-    {static const char* HL[3]={"H","S","V"};unsigned tcur=(crHi_?cr_.hairCol2:cr_.hairCol)[crBrushT_];for(int i=0;i<3;i++){float sx0=bx+104+i*98.f;ui.text(HL[i],sx0-9,by-104,9.5f,TXT2,F_BOLD);
-        for(int k=0;k<14;k++){float t0=k/14.f;float r,g,b;if(i==0)hsv2rgb(t0,1.f,1.f,r,g,b);else if(i==1)hsv2rgb(crHSV_[0],t0,std::max(0.35f,crHSV_[2]),r,g,b);else hsv2rgb(crHSV_[0],crHSV_[1],t0,r,g,b);Col cc{r,g,b,1.f};ui.rrect(sx0+k*6.f,by-100,6.2f,9,0,cc,cc);}
-        float tv=crHSV_[i];ui.circle(sx0+84*tv,by-95.5f,6,WHITE,WHITE);}(void)tcur;}
-    {unsigned cur=(crHi_?cr_.hairCol2:cr_.hairCol)[crBrushT_];ui.text(crHi_?"Light":"Colour",bx,by-68,9.5f,TXT2,F_BOLD);for(int i=0;i<13;i++){float sx=bx+46+i*24.f,sy=by-72;btn(780+i,sx,sy,22,22);unsigned cc=i==0?(crHi_?0x555555u:cr_.col[1]):HAIR_P[i-1];bool on=i==0?cur==0:cur==HAIR_P[i-1];ui.rrect(sx,sy,22,22,3,Col::hex(cc),Col::hex(cc));ui.ring(sx,sy,22,22,3,on?2.f:1.f,on?WHITE:LINE);if(i==0)ui.text("A",sx+11,sy+5,10,WHITE,F_BOLD,1);}}
-    for(int i=0;i<8;i++)drawToolBtn(770+i,bx+i*52,by-36,50,26,BN[i],crBrushT_==i);
-    drawToolBtn(760,bx,by,92,26,crBrush_?"Brush: ON":"Hair brush",crBrush_);drawToolBtn(761,bx+98,by,34,26,"Sz -");drawToolBtn(762,bx+134,by,34,26,"Sz +");drawToolBtn(763,bx+174,by,34,26,"Ln -");drawToolBtn(764,bx+210,by,34,26,"Ln +");drawToolBtn(765,bx+250,by,56,26,"Erase",crErase_);drawToolBtn(766,bx+312,by,50,26,"Clear");
-    if(crBrush_)ui.text("Drag on the head to grow hair. Go over the same spot again = thicker.",bx+370,by+8,9.5f,TXT3);}
+  { static const char* BN[10]={"Short","Thick","Long","Woman","Curly","Dots","Spiky","Afro","Pony","Braid"};float bx=256,by=H-58;
+    float top=crColOpen_?by-176:by-100;ui.rrect(bx-6,top,W-bx-182,by+30-top,5,BG1.with(0.94f),BG1.with(0.94f));ui.ring(bx-6,top,W-bx-182,by+30-top,5,1,LINE);
+    if(crColOpen_){
+      {static const char* MN[3]={"Streaks","Ombre","Roots"};for(int i=0;i<3;i++)drawToolBtn(796+i,bx+i*62,by-172,60,22,MN[i],cr_.hairMode[crBrushT_]==i);ui.text("Amount",bx+196,by-166,9.5f,TXT2,F_BOLD);float ax=bx+248,aw=100;ui.rrect(ax,by-163,aw,5,2,BG0,BG0);ui.rrect(ax,by-163,aw*cr_.hairMix[crBrushT_],5,2,ACC,ACC);ui.circle(ax+aw*cr_.hairMix[crBrushT_],by-160.5f,6,WHITE,WHITE);}
+      drawToolBtn(794,bx,by-140,48,22,"Main",!crHi_);drawToolBtn(795,bx+50,by-140,48,22,"Light",crHi_);
+      {static const char* HL[3]={"H","S","V"};for(int i=0;i<3;i++){float sx0=bx+104+i*98.f;ui.text(HL[i],sx0-9,by-136,9.5f,TXT2,F_BOLD);
+          for(int k=0;k<14;k++){float t0=k/14.f;float r,g,b;if(i==0)hsv2rgb(t0,1.f,1.f,r,g,b);else if(i==1)hsv2rgb(crHSV_[0],t0,std::max(0.35f,crHSV_[2]),r,g,b);else hsv2rgb(crHSV_[0],crHSV_[1],t0,r,g,b);Col cc{r,g,b,1.f};ui.rrect(sx0+k*6.f,by-132,6.2f,9,0,cc,cc);}
+          float tv=crHSV_[i];ui.circle(sx0+84*tv,by-127.5f,6,WHITE,WHITE);}}
+      {unsigned cur=(crHi_?cr_.hairCol2:cr_.hairCol)[crBrushT_];ui.text(crHi_?"Light":"Colour",bx,by-100,9.5f,TXT2,F_BOLD);for(int i=0;i<13;i++){float sx=bx+46+i*24.f,sy=by-104;btn(780+i,sx,sy,22,22);unsigned cc=i==0?(crHi_?0x555555u:cr_.col[1]):HAIR_P[i-1];bool on=i==0?cur==0:cur==HAIR_P[i-1];ui.rrect(sx,sy,22,22,3,Col::hex(cc),Col::hex(cc));ui.ring(sx,sy,22,22,3,on?2.f:1.f,on?WHITE:LINE);if(i==0)ui.text("A",sx+11,sy+5,10,WHITE,F_BOLD,1);}}
+    }
+    // style row: parting + colours toggle
+    ui.text("Part",bx,by-60,9.5f,TXT2,F_BOLD);{static const char* PN[4]={"L","C","R","Off"};int cur=cr_.partX<-5.f?3:cr_.partX<-0.01f?0:cr_.partX<0.01f?1:2;for(int i=0;i<4;i++)drawToolBtn(810+i,bx+32+i*42,by-66,40,24,PN[i],cur==i);}
+    drawToolBtn(802,bx+212,by-66,86,24,crColOpen_?"Colours  -":"Colours  +",crColOpen_);
+    for(int i=0;i<10;i++)drawToolBtn(770+i,bx+i*41,by-34,39,26,BN[i],crBrushT_==i);
+    drawToolBtn(760,bx,by,82,26,crBrush_?"Brush: ON":"Hair brush",crBrush_);drawToolBtn(761,bx+86,by,30,26,"Sz-");drawToolBtn(762,bx+118,by,30,26,"Sz+");drawToolBtn(763,bx+152,by,30,26,"Ln-");drawToolBtn(764,bx+184,by,30,26,"Ln+");drawToolBtn(765,bx+218,by,46,26,"Erase",crErase_);drawToolBtn(766,bx+268,by,40,26,"Clear");drawToolBtn(800,bx+312,by,46,26,"Comb",crComb_);drawToolBtn(801,bx+362,by,40,26,"Tie",crTie_);
+    if(crBrush_)ui.text(crTie_?"Tap where the pony/braid is tied.":crComb_?"Drag to comb the hair direction.":"Drag on the head to grow hair; repeat = thicker.",bx+300,by-58,9.f,TXT3);}
   if(crBrush_||!cr_.hmap.empty())crBrushOverlay(W,H);
   ui.rrect(0,H-22,W,22,0,BG1.with(0.97f),BG1.with(0.97f));ui.rrect(0,H-22,W,1,0,LINE,LINE);ui.text("Auto-rigged on every change. Animate uses the hero library; export keeps all animations.",10,H-16,10,TXT3);
 }
@@ -159,22 +169,38 @@ void App::drawCreator(float W,float H){
 static const std::vector<int>& headVerts(const Model* m,float& maxY){static const Model* lm=nullptr;static size_t ln=0;static std::vector<int> hv;static float my=0;
   if(lm!=m||ln!=m->prims[0].cv.size()){lm=m;ln=m->prims[0].cv.size();hv.clear();my=-1e9f;for(auto& v:m->prims[0].cv)my=std::max(my,v.p[1]);for(size_t i=0;i<ln;i++)if(m->prims[0].cv[i].p[1]>my-0.26f)hv.push_back((int)i);}
   maxY=my;return hv;}
-bool App::crPaint(float px,float py){Entity* e=crEntity();if(!e)return false;Model* m=modelFor(e->asset);if(!m||m->prims.empty())return false;
+bool App::crDab(float px,float py,float ddx,float ddy,float stepPx){Entity* e=crEntity();if(!e)return false;Model* m=modelFor(e->asset);if(!m||m->prims.empty())return false;
   float my;const auto& hv=headVerts(m,my);const auto& cv=m->prims[0].cv;Mat4 w=scene_.world(e->id)*Mat4::scale({m->fit,m->fit,m->fit})*Mat4::translate({0,-m->foot,0});Vec3 cam=r_->cameraPos();
   float s=ui.s(),bestD=1e9f;int best=-1;
   for(int i:hv){const SkinVertex& v=cv[i];Vec3 P{w.m[0]*v.p[0]+w.m[4]*v.p[1]+w.m[8]*v.p[2]+w.m[12],w.m[1]*v.p[0]+w.m[5]*v.p[1]+w.m[9]*v.p[2]+w.m[13],w.m[2]*v.p[0]+w.m[6]*v.p[1]+w.m[10]*v.p[2]+w.m[14]};
     Vec3 N{w.m[0]*v.n[0]+w.m[4]*v.n[1]+w.m[8]*v.n[2],w.m[1]*v.n[0]+w.m[5]*v.n[1]+w.m[9]*v.n[2],w.m[2]*v.n[0]+w.m[6]*v.n[1]+w.m[10]*v.n[2]};
     if(dot(N,cam-P)<=0)continue;float sx,sy;if(!r_->project(P,sx,sy))continue;float d2=(sx-px)*(sx-px)+(sy-py)*(sy-py);if(d2>(14*s)*(14*s))continue;float dist=len(cam-P);float score=dist+d2*1e-6f;if(score<bestD){bestD=score;best=i;}}
   if(best<0)return false;const SkinVertex& H=cv[best];float R=crBrushR_/std::max(0.5f,m->fit);bool any=false;
+  {Vec3 Hw{w.m[0]*H.p[0]+w.m[4]*H.p[1]+w.m[8]*H.p[2]+w.m[12],w.m[1]*H.p[0]+w.m[5]*H.p[1]+w.m[9]*H.p[2]+w.m[13],w.m[2]*H.p[0]+w.m[6]*H.p[1]+w.m[10]*H.p[2]+w.m[14]};float ax,ay,bx2,by2,cx2,cy2,dx2,dy2;
+   if(r_->project(Hw,ax,ay)){float rp=0;if(r_->project(Hw+Vec3{crBrushR_,0,0},bx2,by2))rp=std::max(rp,std::fabs(bx2-ax)+std::fabs(by2-ay));if(r_->project(Hw+Vec3{0,0,crBrushR_},cx2,cy2))rp=std::max(rp,std::fabs(cx2-ax)+std::fabs(cy2-ay));if(r_->project(Hw+Vec3{0,crBrushR_,0},dx2,dy2))rp=std::max(rp,std::fabs(dx2-ax)+std::fabs(dy2-ay));if(rp>4.f)crRpx_=rp;}}
+  if(crTie_){cr_.hasTie=true;cr_.tie[0]=H.p[0]+H.n[0]*0.004f;cr_.tie[1]=H.p[1]+H.n[1]*0.004f;cr_.tie[2]=H.p[2]+H.n[2]*0.004f;crPainted_=true;return true;}
+  float amtBase=stepPx<=0.f?0.14f:0.5f*std::min(1.f,stepPx/std::max(4.f,crRpx_));
+  float cdir[3]={0,0,0};bool combOk=false;
+  if(crComb_&&stepPx>0.f){   // model-space tangent that best follows the finger direction on screen
+    float hx,hy;if(r_->project(Vec3{w.m[0]*H.p[0]+w.m[4]*H.p[1]+w.m[8]*H.p[2]+w.m[12],w.m[1]*H.p[0]+w.m[5]*H.p[1]+w.m[9]*H.p[2]+w.m[13],w.m[2]*H.p[0]+w.m[6]*H.p[1]+w.m[10]*H.p[2]+w.m[14]},hx,hy)){
+      float sx=0,sy=0,sz=0;for(int i:hv){const SkinVertex& v=cv[i];float dx=v.p[0]-H.p[0],dy=v.p[1]-H.p[1],dz=v.p[2]-H.p[2];if(dx*dx+dy*dy+dz*dz>R*R||dx*dx+dy*dy+dz*dz<1e-8f)continue;
+        Vec3 P{w.m[0]*v.p[0]+w.m[4]*v.p[1]+w.m[8]*v.p[2]+w.m[12],w.m[1]*v.p[0]+w.m[5]*v.p[1]+w.m[9]*v.p[2]+w.m[13],w.m[2]*v.p[0]+w.m[6]*v.p[1]+w.m[10]*v.p[2]+w.m[14]};float vx,vy;if(!r_->project(P,vx,vy))continue;float ex=vx-hx,ey=vy-hy;float el=std::sqrt(ex*ex+ey*ey);if(el<1e-3f)continue;float al=(ex*ddx+ey*ddy)/el;if(al<=0)continue;al*=al;float ml=std::sqrt(dx*dx+dy*dy+dz*dz);sx+=al*dx/ml;sy+=al*dy/ml;sz+=al*dz/ml;}
+      float tn=sx*H.n[0]+sy*H.n[1]+sz*H.n[2];sx-=tn*H.n[0];sy-=tn*H.n[1];sz-=tn*H.n[2];float l=std::sqrt(sx*sx+sy*sy+sz*sz);if(l>1e-4f){cdir[0]=sx/l;cdir[1]=sy/l;cdir[2]=sz/l;combOk=true;}}}
   for(int i:hv){const SkinVertex& v=cv[i];float dx=v.p[0]-H.p[0],dy=v.p[1]-H.p[1],dz=v.p[2]-H.p[2];float d=std::sqrt(dx*dx+dy*dy+dz*dz);if(d>R)continue;
-    // only the surface facing the brush (skip the far side of thin parts)
     if(v.n[0]*H.n[0]+v.n[1]*H.n[1]+v.n[2]*H.n[2]<0.2f)continue;
-    float fall=1.f-d/R;fall=fall*fall*(3.f-2.f*fall);cr_.hairDab(v.p[0],v.p[1],v.p[2],(crErase_?-0.20f:0.16f)*fall,crBrushT_);any=true;}
-  if(any){crPainted_=true;if(!crErase_)cr_.hair=6;}return any;}
+    float fall=1.f-d/R;fall=fall*fall*(3.f-2.f*fall);
+    if(crComb_){if(combOk){cr_.flowDab(v.p[0],v.p[1],v.p[2],cdir,0.45f*fall);any=true;}continue;}
+    cr_.hairDab(v.p[0],v.p[1],v.p[2],(crErase_?-1.f:1.f)*amtBase*fall,crBrushT_);any=true;}
+  if(any){crPainted_=true;if(!crErase_&&!crComb_)cr_.hair=6;}return any;}
+bool App::crPaint(float px,float py){float s=ui.s();bool any=false;
+  if(crLX_<0){any=crDab(px,py,0,0,0);crLX_=px;crLY_=py;return any;}
+  float dx=px-crLX_,dy=py-crLY_;float dist=std::sqrt(dx*dx+dy*dy);float stp=std::max(4.f*s,0.3f*crRpx_);if(dist<stp*0.6f)return false;
+  int n=std::max(1,(int)std::ceil(dist/stp));for(int i=1;i<=n;i++){float f=(float)i/n;any|=crDab(crLX_+dx*f,crLY_+dy*f,dx/dist,dy/dist,dist/n);}
+  crLX_=px;crLY_=py;return any;}
 void App::crBrushOverlay(float W,float H){(void)W;(void)H;Entity* e=crEntity();if(!e)return;Model* m=modelFor(e->asset);if(!m||m->prims.empty())return;
   float my;const auto& hv=headVerts(m,my);const auto& cv=m->prims[0].cv;Mat4 w=scene_.world(e->id)*Mat4::scale({m->fit,m->fit,m->fit})*Mat4::translate({0,-m->foot,0});Vec3 cam=r_->cameraPos();float s=ui.s();
   for(size_t k=0;k<hv.size();k+=2){const SkinVertex& v=cv[hv[k]];float d=cr_.hairDensAt(v.p[0],v.p[1],v.p[2]);if(d<0.02f)continue;
     Vec3 P{w.m[0]*v.p[0]+w.m[4]*v.p[1]+w.m[8]*v.p[2]+w.m[12],w.m[1]*v.p[0]+w.m[5]*v.p[1]+w.m[9]*v.p[2]+w.m[13],w.m[2]*v.p[0]+w.m[6]*v.p[1]+w.m[10]*v.p[2]+w.m[14]};
     Vec3 N{w.m[0]*v.n[0]+w.m[4]*v.n[1]+w.m[8]*v.n[2],w.m[1]*v.n[0]+w.m[5]*v.n[1]+w.m[9]*v.n[2],w.m[2]*v.n[0]+w.m[6]*v.n[1]+w.m[10]*v.n[2]};
-    if(dot(N,cam-P)<=0)continue;float sx,sy;if(!r_->project(P,sx,sy))continue;{static const unsigned pc[8]={0x2a7fff,0xff9f1c,0x2ecc71,0xff4d8d,0xb36bff,0xffffff,0xff5533,0x20d0d0};int tt=0;cr_.hairDensAt(v.p[0],v.p[1],v.p[2],&tt);Col cc=Col::hex(pc[std::min(7,tt)],0.25f+0.5f*d);ui.circle(sx/s,sy/s,1.6f,cc,cc);}}}
+    if(dot(N,cam-P)<=0)continue;float sx,sy;if(!r_->project(P,sx,sy))continue;{static const unsigned pc[10]={0x2a7fff,0xff9f1c,0x2ecc71,0xff4d8d,0xb36bff,0xffffff,0xff5533,0x20d0d0,0xffe066,0x9be15d};int tt=0;cr_.hairDensAt(v.p[0],v.p[1],v.p[2],&tt);Col cc=Col::hex(pc[std::min(9,tt)],0.25f+0.5f*d);ui.circle(sx/s,sy/s,1.6f,cc,cc);}}}
 }

@@ -189,3 +189,34 @@ bool ModelInst::softUpdate(float dt,float fitS){
   for(int i=0;i<5;i++)if(S.ix[i]>=0&&std::fabs(val[i]-S.out[i])>0.012f){S.out[i]=val[i];m->morphW[S.ix[i]]=val[i];ch=true;}
   return ch;}
 }
+
+namespace sk{
+struct HairPhys{bool init=false;Vec3 pp{0,0,0},pv{0,0,0},o{0,0,0},ov{0,0,0};int ih=-1,nk=-1,sp=-1,ua[2]={-1,-1};bool looked=false;};
+void ModelInst::hairStep(const Mat4& w,float dt,Vec3 wind){
+  if(std::getenv("SABAK_HAIRDBG"))std::fprintf(stderr,"[hs] m=%p world=%zu\n",(const void*)m,world.size());
+  if(!m||world.empty())return;const Model& M=*m;if(!hairP)hairP=std::make_shared<HairPhys>();HairPhys& H=*hairP;
+  if(!H.looked){H.looked=true;for(size_t i=0;i<M.nodeName.size();i++){const std::string& n=M.nodeName[i];if(n=="head")H.ih=(int)i;else if(n=="neck01")H.nk=(int)i;else if(n=="spine02")H.sp=(int)i;else if(n=="upperarm01.L")H.ua[0]=(int)i;else if(n=="upperarm01.R")H.ua[1]=(int)i;}}
+  if(std::getenv("SABAK_HAIRDBG"))std::fprintf(stderr,"[hair] ih=%d world=%zu nodes=%zu\n",H.ih,world.size(),M.nodeName.size());
+  if(H.ih<0||H.ih>=(int)world.size())return;
+  dt=std::max(0.001f,std::min(0.05f,dt));hClock+=dt;
+  auto P=[&](int i){const Mat4& a=world[i];return Vec3{a.m[12],a.m[13],a.m[14]};};
+  auto toW=[&](Vec3 p){return Vec3{w.m[0]*p.x+w.m[4]*p.y+w.m[8]*p.z+w.m[12],w.m[1]*p.x+w.m[5]*p.y+w.m[9]*p.z+w.m[13],w.m[2]*p.x+w.m[6]*p.y+w.m[10]*p.z+w.m[14]};};
+  Vec3 hw=toW(P(H.ih));
+  if(!H.init){H.init=true;H.pp=hw;H.pv={0,0,0};H.o={0,0,0};H.ov={0,0,0};}
+  Vec3 vel=(hw-H.pp)*(1.f/dt);Vec3 acc=(vel-H.pv)*(1.f/dt);float al=len(acc);if(al>45.f)acc=acc*(45.f/al);H.pp=hw;H.pv=vel;
+  if(const char* ew=std::getenv("SABAK_HAIRWIND"))wind=Vec3{(float)std::atof(ew),0.f,0.f};
+  float t=hClock;Vec3 wd=wind+Vec3{std::sin(t*0.9f)*0.55f+std::sin(t*2.3f)*0.25f,0.f,std::cos(t*0.7f)*0.4f+std::sin(t*1.7f)*0.2f}*0.35f;
+  const float K=110.f,C=7.5f;int sub=3;float h=dt/sub;
+  for(int q=0;q<sub;q++){Vec3 a=Vec3{-K*H.o.x-C*H.ov.x-acc.x*0.9f+wd.x*K*0.05f,-K*H.o.y-C*H.ov.y-acc.y*0.5f,-K*H.o.z-C*H.ov.z-acc.z*0.9f+wd.z*K*0.05f};H.ov=H.ov+a*h;H.o=H.o+H.ov*h;}
+  float ol=len(H.o);if(ol>0.22f){H.o=H.o*(0.22f/ol);H.ov=H.ov*0.5f;}
+  // world offset -> model space (undo entity rotation/scale)
+  Vec3 c0{w.m[0],w.m[1],w.m[2]},c1{w.m[4],w.m[5],w.m[6]},c2{w.m[8],w.m[9],w.m[10]};float s0=std::max(1e-4f,dot(c0,c0)),s1=std::max(1e-4f,dot(c1,c1)),s2=std::max(1e-4f,dot(c2,c2));
+  Vec3 om{dot(c0,H.o)/s0,dot(c1,H.o)/s1,dot(c2,H.o)/s2};hSway[0]=om.x;hSway[1]=om.y;hSway[2]=om.z;
+  // collision spheres (model space): skull, neck, upper back, shoulders
+  for(auto& r:hCol)for(float& v:r)v=0;
+  Vec3 hp=P(H.ih);hCol[0][0]=hp.x;hCol[0][1]=hp.y+0.085f;hCol[0][2]=hp.z-0.005f;hCol[0][3]=0.108f;
+  if(H.nk>=0){Vec3 p=P(H.nk);hCol[1][0]=p.x;hCol[1][1]=p.y+0.02f;hCol[1][2]=p.z;hCol[1][3]=0.062f;}
+  if(H.sp>=0){Vec3 p=P(H.sp);hCol[2][0]=p.x;hCol[2][1]=p.y+0.02f;hCol[2][2]=p.z-0.02f;hCol[2][3]=0.165f;}
+  for(int s=0;s<2;s++)if(H.ua[s]>=0){Vec3 p=P(H.ua[s]);hCol[3+s][0]=p.x;hCol[3+s][1]=p.y;hCol[3+s][2]=p.z-0.01f;hCol[3+s][3]=0.085f;}
+}
+}
