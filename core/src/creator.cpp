@@ -120,9 +120,21 @@ void App::crTap(int id){Entity* e=crEntity();if(!e)return;std::string dir=cur_>=
   if(id==754){Model* m=modelFor(e->asset);Vec3 p=scene_.worldPos(e->id);float h=m?m->height:1.8f;if(ecDist_<2.f){ecTarget_={p.x,p.y+h*0.5f,p.z};ecDist_=std::max(5.0f,h*2.8f);}else{ecTarget_={p.x,p.y+h*0.925f,p.z};ecDist_=0.75f;ecYaw_=0.f;ecPitch_=0.02f;}return;}
   if(id==750){closeCreator();select(e->id);openAnimator();return;}
   if(id==751){Model* m=modelFor(e->asset);if(!m){toast("No model");return;}std::string err,out=data_+"/Models/Exports/"+cr_.name+".glb";if(exportGlb(*m,out,err))toast("Exported: Files > SabakEngine > Models > Exports");else toast("Export failed: "+err);return;}
-  if(id==752){cr_.save(charDir(dir)+"/"+cr_.name+".char");saveScene(true);toast("Character saved");return;}
-  if(id==753){CharDef d=cr_;d.name=cr_.name;unsigned seed=(unsigned)(t_*1000)+d.hair*7;auto rnd=[&](){seed=seed*1664525u+1013904223u;return (seed>>8&0xffff)/65535.f;};
-    d.height=1.55f+rnd()*0.5f;for(int k=0;k<32;k++)d.hv[k]=0.5f+(rnd()-0.5f)*0.7f;d.hv[0]=rnd();d.hv[1]=rnd()*0.5f;d.hv[2]=rnd();d.hv[3]=0.2f+rnd()*0.6f;{float a=rnd(),b2=rnd(),c2=rnd();d.hv[5]=a;d.hv[6]=b2;d.hv[7]=c2;}d.build=rnd();d.muscle=rnd();d.head=rnd();d.shoulder=rnd();d.hair=(int)(rnd()*4.99f);d.outfit=(int)(rnd()*1.99f);d.col[0]=SKIN_P[(int)(rnd()*11.99f)];d.col[1]=HAIR_P[(int)(rnd()*11.99f)];d.col[2]=GEN_P[(int)(rnd()*11.99f)];d.col[3]=GEN_P[(int)(rnd()*11.99f)];d.col[4]=GEN_P[(int)(rnd()*11.99f)];cr_=d;crDirty_=true;crT_=1;return;}
+  if(id==752){cr_.save(charDir(dir)+"/"+cr_.name+".char");cr_.saveJson(charDir(dir)+"/"+cr_.name+".json");saveScene(true);toast("Character saved");return;}
+  if(id==753){   // smart randomizer: coherent gender / age / ethnicity / skin / hair, face sliders kept in a pleasant range (no monsters)
+    CharDef d=cr_;static unsigned seed=0;seed=seed*1664525u+(unsigned)(t_*1000)+d.hair*7+12345u;auto rnd=[&](){seed=seed*1664525u+1013904223u;return (seed>>8&0xffff)/65535.f;};
+    auto nrm=[&](float mu,float sd,float lo,float hi){float s=(rnd()+rnd()+rnd()-1.5f)*2.f;return std::min(hi,std::max(lo,mu+s*sd));};
+    bool male=rnd()<0.55f;float age=rnd();age=age<0.18f?0.12f+rnd()*0.12f:age<0.72f?0.28f+rnd()*0.30f:0.6f+rnd()*0.35f;   // young / adult / older
+    int eth=rnd()<0.34f?0:rnd()<0.5f?1:2;float ew[3]={0.08f,0.08f,0.08f};ew[eth]=0.76f;ew[(eth+1+(int)(rnd()*1.99f))%3]+=0.1f*rnd();
+    d.hv[0]=male?nrm(0.9f,0.06f,0.75f,1.f):nrm(0.1f,0.06f,0.f,0.25f);d.hv[1]=age;d.hv[2]=male?nrm(0.55f,0.18f,0.2f,0.9f):nrm(0.35f,0.15f,0.1f,0.7f);d.hv[3]=nrm(0.5f,0.18f,0.15f,0.85f);d.hv[5]=ew[0];d.hv[6]=ew[1];d.hv[7]=ew[2];
+    for(int k=8;k<32;k++)d.hv[k]=nrm(0.5f,0.14f,0.22f,0.78f);for(int k=32;k<40;k++)d.hv[k]=nrm(0.5f,0.12f,0.25f,0.75f);for(int k=0;k<48;k++)d.xs[k]=nrm(0.5f,0.10f,0.3f,0.7f);
+    d.height=male?nrm(1.76f,0.07f,1.60f,1.95f):nrm(1.64f,0.06f,1.50f,1.80f);d.build=d.hv[3];d.muscle=d.hv[2];d.head=nrm(0.5f,0.1f,0.3f,0.7f);d.shoulder=male?nrm(0.6f,0.12f,0.35f,0.85f):nrm(0.4f,0.1f,0.2f,0.65f);
+    static const int tone[3][4]={{4,5,9,10},{1,2,8,9},{0,7,1,8}};d.col[0]=SKIN_P[tone[eth][(int)(rnd()*3.99f)]];
+    if(age>0.78f){d.col[1]=rnd()<0.6f?HAIR_P[6]:HAIR_P[7];}else{int hc[6]={0,0,1,1,2,3};d.col[1]=HAIR_P[hc[(int)(rnd()*5.99f)]];if(eth<2&&rnd()<0.2f)d.col[1]=HAIR_P[0];}
+    if(male){int st[5]={1,1,5,3,(age>0.8f?0:1)};d.hair=st[(int)(rnd()*4.99f)];}else{int st[4]={2,3,4,3};d.hair=st[(int)(rnd()*3.99f)];}
+    d.outfit=(int)(rnd()*2.99f);d.col[2]=GEN_P[(int)(rnd()*11.99f)];d.col[3]=GEN_P[(int)(rnd()*11.99f)];d.col[4]=GEN_P[(int)(rnd()*11.99f)];
+    d.skinP[0]=eth==2?rnd()*0.5f:rnd()*0.2f;d.skinP[1]=std::max(0.f,(age-0.45f)*1.6f);d.skinP[2]=male&&age>0.25f&&d.hair!=0?rnd()*0.4f:0.f;d.skinP[3]=rnd()*0.4f;
+    cr_=d;crDirty_=true;crT_=1;return;}
 }
 
 void App::drawCreator(float W,float H){

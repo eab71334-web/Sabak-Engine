@@ -143,9 +143,11 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
   auto starts=[](const std::string& n,const char* p){return n.rfind(p,0)==0;};
   auto sstep=[](float x){x=std::min(1.f,std::max(0.f,x));return x*x*(3-2*x);};
   // weighted patch: region weight w in (0,1] tapers to 0 at the borders so edges sit flush on the skin (no jagged cut line); offset function gives thickness
+  std::vector<char> hideT(body.idx.size()/3,0);bool hideOn=false;   // body triangles fully covered by clothing are removed afterwards (no clipping, less overdraw)
   auto patchF=[&](auto wf,auto of,Mb& dst){std::map<uint32_t,uint32_t> mp;std::vector<float> wv(body.v.size(),-1.f);
     for(size_t i=0;i<body.v.size();i++){const SkinVertex& s=body.v[i];wv[i]=wf(s,nameOf(dom(s)));}
     for(size_t i=0;i+2<body.idx.size();i+=3){if(wv[body.idx[i]]<=0||wv[body.idx[i+1]]<=0||wv[body.idx[i+2]]<=0)continue;
+      if(hideOn&&wv[body.idx[i]]>=0.97f&&wv[body.idx[i+1]]>=0.97f&&wv[body.idx[i+2]]>=0.97f)hideT[i/3]=1;
       for(int k=0;k<3;k++){uint32_t o=body.idx[i+k];auto it=mp.find(o);if(it==mp.end()){SkinVertex s=body.v[o];float t=of(s,wv[o]);for(int c=0;c<3;c++)s.p[c]+=s.n[c]*t;mp[o]=(uint32_t)dst.v.size();dst.v.push_back(s);it=mp.find(o);}dst.idx.push_back(it->second);}}};
   Vec3 hNeck=hp[bidx("neck01")],hUA=hp[bidx("upperarm01.L")],hLA=hp[bidx("lowerarm01.L")],hWr=hp[bidx("wrist.L")];
   float armEnd=std::fabs(hUA.x)+(std::fabs(hLA.x)-std::fabs(hUA.x))*0.55f;
@@ -153,6 +155,7 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
   float sleeveEnd=cd.outfit==1?std::fabs(hUA.x)*0.9f:armEnd;
   bool longSl=cd.outfit==3;if(longSl)sleeveEnd=armEndLong;
   float waistY=hp[bidx("spine05")].y;
+  hideOn=true;
   if(cd.outfit!=2){
     float fold=1.f;
     patchF([&](const SkinVertex& s,const std::string& n){bool torso=starts(n,"spine")||starts(n,"clavicle")||n=="root";bool arm=starts(n,"upperarm")||(longSl&&starts(n,"lowerarm"));
@@ -168,6 +171,7 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
       [&](const SkinVertex& s,float w){float f=0.0013f*std::sin(s.p[1]*80.f+s.p[0]*45.f)+0.0008f*std::sin(s.p[1]*33.f+s.p[2]*60.f);return std::max(0.0028f,(0.0040f+0.0018f*sstep((waistY-s.p[1])/0.4f)+f)*(0.6f+0.4f*w));},pants);
     patchF([&](const SkinVertex& s,const std::string& n){if(!starts(n,"foot")&&!starts(n,"toe"))return -1.f;float lim=Hh*0.07f;if(s.p[1]>=lim)return -1.f;return std::max(0.001f,sstep((lim-s.p[1])/0.03f));},
       [&](const SkinVertex&,float w){return 0.0032f*(0.7f+0.3f*w);},shoes);}
+  hideOn=false;{std::vector<uint32_t> ni;ni.reserve(body.idx.size());for(size_t t=0;t<hideT.size();t++)if(!hideT[t]){ni.push_back(body.idx[t*3]);ni.push_back(body.idx[t*3+1]);ni.push_back(body.idx[t*3+2]);}if(!ni.empty())body.idx=ni;}
   // hair: tapered cap with a real hairline, side/back coverage, clumped strand ripples
   if(cd.hair>0){
     patchF([&](const SkinVertex& s,const std::string& n){bool hd2=n=="head"||n=="jaw"||(cd.hair==2&&n=="neck01");if(!hd2)return -1.f;

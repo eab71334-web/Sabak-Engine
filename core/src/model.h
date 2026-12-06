@@ -10,7 +10,7 @@
 namespace sk {
 extern std::string g_assetDir;                       // folder holding hero.glb, horse.glb and tex/
 struct ModelMat { unsigned tex=0; float col[4]={1,1,1,1}; float c2[4]={0,0,0,-1}; /*c2 = hair gradient colour + mode/amount, w<0 off*/ bool mask=false; int kind=0; std::vector<unsigned char> img; std::string mime; };
-struct ModelPrim { int mesh=-1; int mat=0; std::vector<SkinVertex> cv; std::vector<uint32_t> ci; std::vector<std::vector<float>> md; };   // md[k] = position deltas (3 per vertex) of morph target k, empty = no effect
+struct ModelPrim { int mesh=-1; int mat=0; std::vector<SkinVertex> cv; std::vector<uint32_t> ci; std::vector<std::vector<float>> md; int lodMesh[4]={-1,-1,-1,-1}; int lodTris[4]={0,0,0,0}; };   // md[k] = position deltas (3 per vertex) of morph target k, empty = no effect
 struct TRS { Vec3 t; float r[4]={0,0,0,1}; Vec3 s{1,1,1}; };
 struct AnimChannel { int node=0,path=0; bool step=false; std::vector<float> t,v; };   // path 0 translation, 1 rotation, 2 scale
 struct Anim { std::string name; float dur=0; std::vector<AnimChannel> ch; };
@@ -31,7 +31,7 @@ struct Model {
   float sway[3]={0,0,0};   // hair sway (model space), applied in the vertex shader to kind-16 meshes
   std::string name; std::vector<ModelPrim> prims; std::vector<ModelMat> mats;
   std::vector<int> parent; std::vector<std::string> nodeName; std::vector<TRS> rest; std::vector<int> joints; std::vector<Mat4> ibm; std::vector<Anim> anims;
-  std::vector<std::string> morphNames; mutable int flState=0,flHead=-1; mutable float flm[10]={0}; mutable Mat4 flInvRest; bool faceLandmarks() const; mutable std::vector<float> morphW; void applyMorphs(Renderer& r) const; int morphIndex(const std::string& n) const;
+  std::vector<std::string> morphNames; mutable int flState=0,flHead=-1; mutable float flm[10]={0}; mutable Mat4 flInvRest; bool faceLandmarks() const; int lodMeshOf(Renderer& r,const ModelPrim& p,int lod) const; mutable std::vector<float> morphW; void applyMorphs(Renderer& r) const; int morphIndex(const std::string& n) const;
   float fit=1, foot=0, height=1.8f, radius=1.2f;       // fit scales the raw model to `height` metres, foot is the raw min Y
   int animIndex(const std::string& n) const { for(size_t i=0;i<anims.size();i++) if(anims[i].name==n) return (int)i; return -1; }
   void sample(int anim,float t,std::vector<TRS>& out) const;
@@ -101,7 +101,7 @@ struct CharDef { std::string name="Character"; bool human=true; float ex[6]={0,0
     cx+=(d[0]-cx)*amt;cy+=(d[1]-cy)*amt;cz+=(d[2]-cz)*amt; auto q=[](float v){int i=(int)std::lround(v*127.f+127.f);return (unsigned)std::max(0,std::min(254,i));}; fmap[k]=q(cx)|(q(cy)<<8)|(q(cz)<<16);}
   bool hiRig=false; unsigned irisCol=0x4a2f1c; float xs[48]; float skinP[4]={0.f,0.f,1.f,0.5f}; CharDef(){for(float& v:xs)v=0.5f;}  /*xs=face-detail sliders; skinP=freckles,wrinkles,stubble,oil*/ std::vector<std::pair<std::string,float>> xt; float hairLen=1.f,hairDens=1.f,hairCurl=0.f,hairClump=0.3f,hairFrizz=1.f,browK=1.f; int beard=0;   // Hair Studio (not saved)
   float height=1.8f,build=0.5f,muscle=0.4f,head=0.5f,shoulder=0.5f; int hair=1,outfit=0; unsigned col[5]={0xd9a07a,0x3a2418,0x3b6fb6,0x2d3340,0x1c1c1c};   // colors: skin, hair, shirt, pants, shoes
-  bool save(const std::string& path) const; bool load(const std::string& path); };
+  bool save(const std::string& path) const; bool load(const std::string& path); bool saveJson(const std::string& path) const; bool loadJson(const std::string& path); };
 struct FaceSl{const char* name;const char* incr;const char* decr;};   // '%' in a target name = l/r side
 extern const FaceSl kFaceSl[]; extern const int kFaceSlN;
 extern std::string g_skinTexDir;

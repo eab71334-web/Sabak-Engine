@@ -48,7 +48,7 @@ void App::crowdFrame(const Scene& sc,const Entity& e,Vec3 cam,std::vector<SkinDr
     Mat4 w=Mat4::translate(g.pos)*Mat4::rotY(g.yaw*0.0174532925f)*Mat4::scale({m->fit*g.scl,m->fit*g.scl,m->fit*g.scl})*Mat4::translate({0,-m->foot,0});
     if(tick){mi.evaluate();if(dn<14.f){mi.hairStep(w,mi.lastDt);mi.clothStep(w,mi.lastDt);}}
     float hf=dn<14.f?1.f:dn<35.f?0.35f:0.f;hf*=lodS;
-    emitModel(skin,m,mi,w,Vec3{g.tintK,g.tintK,g.tintK},hf,dn>=22.f);
+    int lv=dn<9.f?0:dn<18.f?1:dn<32.f?2:dn<50.f?3:4;emitModel(skin,m,mi,w,Vec3{g.tintK,g.tintK,g.tintK},hf,dn>=22.f,lv);
   }
 }
 }

@@ -40,7 +40,7 @@ struct MB{   // mesh builder for one material
 }
 bool CharDef::save(const std::string& path) const{std::error_code ec;std::filesystem::create_directories(std::filesystem::path(path).parent_path(),ec);std::ofstream f(path);if(!f)return false;
   f<<"SABAKCHAR 3\n"<<height<<' '<<build<<' '<<muscle<<' '<<head<<' '<<shoulder<<' '<<hair<<' '<<outfit<<'\n';for(int i=0;i<5;i++)f<<col[i]<<(i<4?' ':'\n');for(int i=0;i<6;i++)f<<ex[i]<<(i<5?' ':'\n');for(int i=0;i<40;i++)f<<hv[i]<<(i<39?' ':'\n');for(int i=0;i<48;i++)f<<xs[i]<<(i<47?' ':'\n');f<<(hiRig?1:0)<<' '<<irisCol<<' '<<skinP[0]<<' '<<skinP[1]<<' '<<skinP[2]<<' '<<skinP[3]<<'\n';f<<"HM "<<hmap.size()<<' '<<hairLen<<' '<<hairDens<<'\n';for(auto& kv:hmap)f<<kv.first<<' '<<kv.second<<'\n';f<<"HC";for(int i=0;i<10;i++)f<<' '<<hairCol[i];f<<'\n';f<<"HD";for(int i=0;i<10;i++)f<<' '<<hairCol2[i];f<<'\n';f<<"HM2";for(int i=0;i<10;i++)f<<' '<<(int)hairMode[i]<<' '<<hairMix[i];f<<'\n';f<<"FL "<<fmap.size()<<'\n';for(auto& kv:fmap)f<<kv.first<<' '<<kv.second<<'\n';f<<"PT "<<partX<<' '<<(hasTie?1:0)<<' '<<tie[0]<<' '<<tie[1]<<' '<<tie[2]<<'\n';return true;}
-bool CharDef::load(const std::string& path){std::ifstream f(path);if(!f)return false;std::string h;std::getline(f,h);if(h.rfind("SABAKCHAR",0)!=0)return false;
+bool CharDef::load(const std::string& path){{std::ifstream t(path);int ch=t.peek();if(t&&ch=='{')return loadJson(path);}std::ifstream f(path);if(!f)return false;std::string h;std::getline(f,h);if(h.rfind("SABAKCHAR",0)!=0)return false;
   f>>height>>build>>muscle>>head>>shoulder>>hair>>outfit;for(int i=0;i<5;i++)f>>col[i];if(!f)return false;human=true;bool v3=h.find("CHAR 3")!=std::string::npos;bool v2=v3||h.find("CHAR 2")!=std::string::npos;for(int i=0;i<6;i++){float v=0;if(f>>v)ex[i]=v;}if(v2)for(int i=0;i<40;i++){float v=0.5f;if(f>>v)hv[i]=v;}if(v3){for(int i=0;i<48;i++){float v=0.5f;if(f>>v)xs[i]=v;}int hr=0;unsigned ic=irisCol;if(f>>hr>>ic){hiRig=hr!=0;irisCol=ic;}for(int i=0;i<4;i++){float v=0;if(f>>v)skinP[i]=v;}std::string tg;size_t n=0;float hl=1.f,hdn=1.f;hmap.clear();if(f>>tg>>n>>hl>>hdn&&tg=="HM"){hairLen=hl;hairDens=hdn;for(size_t i=0;i<n;i++){long long k=0;float v=0;if(f>>k>>v)hmap[k]=v;}std::string t2,ln;if(f>>t2&&t2=="HC"){std::getline(f,ln);std::istringstream is(ln);for(int i=0;i<10;i++){unsigned u=0;if(is>>u)hairCol[i]=u;}}if(f>>t2&&t2=="HD"){std::getline(f,ln);std::istringstream is(ln);for(int i=0;i<10;i++){unsigned u=0;if(is>>u)hairCol2[i]=u;}}if(f>>t2&&t2=="HM2"){std::getline(f,ln);std::istringstream is(ln);for(int i=0;i<10;i++){int md=0;float mx=0.3f;if(is>>md>>mx){hairMode[i]=(unsigned char)md;hairMix[i]=mx;}}}
   fmap.clear();if(f>>t2&&t2=="FL"){size_t nf=0;f>>nf;for(size_t i=0;i<nf;i++){long long k=0;unsigned v=0;if(f>>k>>v)fmap[k]=v;}}if(f>>t2&&t2=="PT"){int ht=0;f>>partX>>ht>>tie[0]>>tie[1]>>tie[2];hasTie=ht!=0;}}}return true;}
 bool buildCharacter(Renderer& r,const CharDef& cd,Model& out){
@@ -105,4 +105,23 @@ bool buildCharacter(Renderer& r,const CharDef& cd,Model& out){
   for(int k=0;k<6;k++)out.morphW[k]=cd.ex[k];out.applyMorphs(r);
   return true;
 }
+}
+
+namespace sk {
+// JSON preset: readable values (sliders, colours, names) plus the full SABAKCHAR payload (painted hair etc.) as an escaped string, so a character moves between projects as one small text file
+static std::string jEsc(const std::string& s){std::string o;for(char c:s){if(c=='\\')o+="\\\\";else if(c=='"')o+="\\\"";else if(c=='\n')o+="\\n";else if(c=='\r')o+="\\r";else if(c=='\t')o+="\\t";else o+=c;}return o;}
+bool CharDef::saveJson(const std::string& path) const{
+  std::string tmp=path+".tmp";if(!save(tmp))return false;std::ifstream in(tmp);std::string data((std::istreambuf_iterator<char>(in)),std::istreambuf_iterator<char>());in.close();std::error_code ec;std::filesystem::remove(tmp,ec);
+  std::ofstream f(path);if(!f)return false;char b[64];
+  f<<"{\n  \"format\": \"sabak-character\",\n  \"version\": 1,\n  \"name\": \""<<jEsc(name)<<"\",\n";
+  std::snprintf(b,sizeof b,"%.4f",height);f<<"  \"height\": "<<b<<",\n  \"hair\": "<<hair<<",\n  \"outfit\": "<<outfit<<",\n";
+  f<<"  \"body\": {\"build\": "<<build<<", \"muscle\": "<<muscle<<", \"head\": "<<head<<", \"shoulder\": "<<shoulder<<"},\n  \"colors\": [";
+  for(int i=0;i<5;i++){std::snprintf(b,sizeof b,"\"#%06x\"",col[i]&0xffffff);f<<b<<(i<4?", ":"");}
+  f<<"],\n  \"morphs\": [";for(int i=0;i<40;i++){std::snprintf(b,sizeof b,"%.3f",hv[i]);f<<b<<(i<39?", ":"");}
+  f<<"],\n  \"faceMatch\": [";for(int i=0;i<48;i++){std::snprintf(b,sizeof b,"%.3f",xs[i]);f<<b<<(i<47?", ":"");}
+  f<<"],\n  \"skin\": {\"freckles\": "<<skinP[0]<<", \"wrinkles\": "<<skinP[1]<<", \"stubble\": "<<skinP[2]<<", \"oil\": "<<skinP[3]<<"},\n  \"data\": \""<<jEsc(data)<<"\"\n}\n";return true;}
+bool CharDef::loadJson(const std::string& path){
+  std::ifstream in(path);if(!in)return false;std::string s((std::istreambuf_iterator<char>(in)),std::istreambuf_iterator<char>());size_t k=s.find("\"data\"");if(k==std::string::npos)return false;k=s.find('"',s.find(':',k)+1);if(k==std::string::npos)return false;
+  std::string d;for(size_t i=k+1;i<s.size();i++){char c=s[i];if(c=='"')break;if(c=='\\'&&i+1<s.size()){char e=s[++i];d+=e=='n'?'\n':e=='r'?'\r':e=='t'?'\t':e;}else d+=c;}
+  std::string tmp=path+".tmp";{std::ofstream o(tmp);o<<d;}bool ok=load(tmp);std::error_code ec;std::filesystem::remove(tmp,ec);return ok;}
 }

@@ -1,3 +1,4 @@
+#include <unordered_map>
 #include "model.h"
 #include <algorithm>
 #include <cstdio>
@@ -504,4 +505,27 @@ bool Model::faceLandmarks() const{
     float t[3]={a[12],a[13],a[14]};for(int i=0;i<16;i++)inv.m[i]=(i%5==0)?1.f:0.f;for(int r=0;r<3;r++)for(int c=0;c<3;c++)inv.m[c*4+r]=R[r][c];for(int r=0;r<3;r++)inv.m[12+r]=-(R[r][0]*t[0]+R[r][1]*t[1]+R[r][2]*t[2]);}
   flInvRest=inv;auto P=[&](int n){return Vec3{w[n].m[12],w[n].m[13],w[n].m[14]};};
   flm[0]=std::fabs(P(eye).x);flm[1]=P(eye).y;flm[2]=P(brow).y;flm[3]=P(nose).y;flm[4]=P(lip).y;flm[5]=std::fabs(P(cor).x);flm[6]=P(cor).y;flm[7]=P(nose).z;flHead=hd;flState=1;return true;}
+}
+
+namespace sk {
+// Automatic LODs: LOD1..LOD4 are built on first use by vertex clustering of the current (morphed) mesh; skin weights are merged per cluster, so the far versions
+// deform with the same skeleton. Approximate cell sizes: body height / 110, 60, 32, 16  ->  roughly 45%, 20%, 7%, 2% of the triangles.
+int Model::lodMeshOf(Renderer& r,const ModelPrim& pc,int lod) const{
+  if(lod<=0||lod>4||pc.cv.empty())return pc.mesh;ModelPrim& p=const_cast<ModelPrim&>(pc);int li=lod-1;if(p.lodMesh[li]>=0)return p.lodMesh[li];
+  std::vector<SkinVertex> v=p.cv;if(morphW.size()<morphNames.size())morphW.resize(morphNames.size(),0.f);
+  for(size_t k=0;k<p.md.size()&&k<morphW.size();k++){float w=morphW[k];if(std::fabs(w)<1e-4f||p.md[k].empty())continue;for(size_t i=0;i<v.size();i++)for(int c=0;c<3;c++)v[i].p[c]+=w*p.md[k][i*3+c];}
+  float mn[3]={1e9f,1e9f,1e9f},mx[3]={-1e9f,-1e9f,-1e9f};for(auto& s:v)for(int c=0;c<3;c++){mn[c]=std::min(mn[c],s.p[c]);mx[c]=std::max(mx[c],s.p[c]);}
+  float cell=std::max(1e-4f,height/(lod==1?110.f:lod==2?60.f:lod==3?32.f:16.f));
+  struct Agg{double p[3]={0,0,0},n[3]={0,0,0},uv[2]={0,0};int cnt=0;std::map<int,float> jw;unsigned char c[4]={0,0,0,0};};
+  std::unordered_map<long long,int> cl;std::vector<Agg> ag;std::vector<uint32_t> remap(v.size());
+  for(size_t i=0;i<v.size();i++){const SkinVertex& s=v[i];long long ix=(long long)std::floor((s.p[0]-mn[0])/cell),iy=(long long)std::floor((s.p[1]-mn[1])/cell),iz=(long long)std::floor((s.p[2]-mn[2])/cell);
+    long long key=(ix&0x1fffff)|((iy&0x1fffff)<<21)|((iz&0x1fffff)<<42);auto it=cl.find(key);int id;if(it==cl.end()){id=(int)ag.size();cl[key]=id;ag.emplace_back();for(int q=0;q<4;q++)ag[id].c[q]=s.c[q];}else id=it->second;
+    Agg& a=ag[id];a.cnt++;for(int c=0;c<3;c++){a.p[c]+=s.p[c];a.n[c]+=s.n[c];}a.uv[0]+=s.uv[0];a.uv[1]+=s.uv[1];for(int q=0;q<4;q++)if(s.w[q]>0)a.jw[s.j[q]]+=s.w[q];remap[i]=(uint32_t)id;}
+  std::vector<SkinVertex> nv(ag.size());
+  for(size_t i=0;i<ag.size();i++){Agg& a=ag[i];SkinVertex& s=nv[i];float inv=1.f/a.cnt;for(int c=0;c<3;c++){s.p[c]=(float)(a.p[c]*inv);s.n[c]=(float)a.n[c];}float nl=std::sqrt(s.n[0]*s.n[0]+s.n[1]*s.n[1]+s.n[2]*s.n[2]);if(nl>1e-6f)for(int c=0;c<3;c++)s.n[c]/=nl;else{s.n[1]=1;}
+    s.uv[0]=(float)(a.uv[0]*inv);s.uv[1]=(float)(a.uv[1]*inv);for(int q=0;q<4;q++){s.c[q]=a.c[q];s.j[q]=0;s.w[q]=0;}
+    std::vector<std::pair<float,int>> t;for(auto& kv:a.jw)t.push_back({kv.second,kv.first});std::sort(t.begin(),t.end(),[](auto& x,auto& y){return x.first>y.first;});float sum=0;for(int q=0;q<4&&q<(int)t.size();q++)sum+=t[q].first;if(sum<1e-6f)sum=1;for(int q=0;q<4&&q<(int)t.size();q++){s.j[q]=(unsigned char)t[q].second;s.w[q]=t[q].first/sum;}}
+  std::vector<uint32_t> ni;for(size_t t=0;t+2<p.ci.size();t+=3){uint32_t a=remap[p.ci[t]],b=remap[p.ci[t+1]],c=remap[p.ci[t+2]];if(a==b||b==c||a==c)continue;ni.push_back(a);ni.push_back(b);ni.push_back(c);}
+  if(ni.empty()){p.lodMesh[li]=p.mesh;return p.mesh;}
+  p.lodTris[li]=(int)ni.size()/3;p.lodMesh[li]=r.uploadSkin(nv,ni);return p.lodMesh[li];}
 }
