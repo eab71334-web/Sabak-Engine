@@ -329,6 +329,10 @@ void App::dbgMotion(int op,float a,float b){
   if(op==21){Model* hm=modelFor("gen:hero");if(!hm)return;long t0=0;for(auto& p:hm->prims)if(hm->mats[std::min<size_t>(p.mat,hm->mats.size()-1)].kind<16)t0+=p.ci.size()/3;long tl[4]={0,0,0,0};for(int lv=1;lv<=4;lv++)for(auto& p:hm->prims){int k=hm->mats[std::min<size_t>(p.mat,hm->mats.size()-1)].kind;if(k==1||k==2){hm->lodMeshOf(*r_,p,lv);tl[lv-1]+=p.lodTris[lv-1];}}
     long b0=0;for(auto& p:hm->prims){int k=hm->mats[std::min<size_t>(p.mat,hm->mats.size()-1)].kind;if(k==1||k==2)b0+=p.ci.size()/3;}std::printf("{\"lod\":{\"nonHairTris\":%ld,\"bodyClothTris\":%ld,\"lod1\":%ld,\"lod2\":%ld,\"lod3\":%ld,\"lod4\":%ld}}\n",t0,b0,tl[0],tl[1],tl[2],tl[3]);return;}
   if(op==22){for(auto& kv:minst_)if(kv.first.first==&vcScene_)kv.second.ikLook(Vec3{a,1.62f+b,1.2f},1.f);return;}
+  if(op==23){if(scr_!=EDITOR)go(EDITOR);scene_=Scene();auto& en=scene_.add(P_MODEL,"HR");en.asset="gen:hero";en.pos={0,0,0};en.anim="idle";for(int i=0;i<30;i++){update(1/60.f);render();}
+    for(auto& kv:minst_)if(kv.first.first==&scene_&&kv.first.second==en.id){ModelInst& mi=kv.second;const Model& M=*mi.m;int hp=M.roleNodeIdx("hips"),hd=M.roleNodeIdx("head");float h0=mi.world[hd].m[12],z0=mi.world[hd].m[14];
+      if(a>0.5f)mi.hitReact(Vec3{0,0.5f,-5.f},"spine2",0.30f,0.9f);float maxd=0;int endF=-1;for(int f=0;f<150;f++){update(1/60.f);render();float dx=mi.world[hd].m[12]-h0,dz=mi.world[hd].m[14]-z0;maxd=std::max(maxd,std::sqrt(dx*dx+dz*dz));if(endF<0&&!mi.ragdollOn()&&a>0.5f)endF=f;if(f%30==29)std::printf("{\"t\":%d,\"headDev\":%.3f,\"rag\":%d}\n",f+1,std::sqrt(dx*dx+dz*dz),(int)mi.ragdollOn());}
+      (void)hp;std::printf("{\"hit\":{\"maxHeadDeviation\":%.3f,\"endedAtFrame\":%d}}\n",maxd,endF);}return;}
   if(op==6){for(int i=0;i<(int)a;i++){update(1/60.f);render();}return;}
   if(!e)return;ModelInst* mi=nullptr;for(auto& kv:minst_)if(kv.first.first==&scene_&&kv.first.second==e->id)mi=&kv.second;
   if(!mi||!mi->m){std::puts("{\"mt\":\"no instance\"}");return;}const Model& M=*mi->m;

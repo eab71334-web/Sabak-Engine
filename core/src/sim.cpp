@@ -24,7 +24,7 @@ int main(int argc,char** argv){
       if(c=="tap"){app->pointer(0,1,x,y);app->update(0.05f);app->pointer(2,1,x,y);app->update(0.5f);}else app->pointer(c=="down"?0:c=="move"?1:2,1,x,y);}
     else if(c=="key"){std::string k,d;s>>k>>d;app->key(k,d=="down");}
     else if(c=="step"){int n=1;float dt=1/60.f;s>>n;s>>dt;for(int i=0;i<n;i++){app->update(dt);frames++;}}
-    else if(c=="mt"){std::string w;s>>w;float a=0,b=0;s>>a>>b;if(w=="spawn")app->dbgMotion(0,a,b);else app->dbgMotion(w=="layer"?1:w=="rm"?2:w=="rag"?3:w=="tree"?4:w=="run"?6:w=="emo"?7:w=="face"?8:w=="hero"?9:w=="hface"?10:w=="tnames"?11:w=="bvh"?12:w=="lip"?13:w=="ik"?14:w=="look"?22:w=="lodc"?21:w=="json"?20:w=="emox"?19:w=="crowd"?18:w=="stairs"?17:w=="ikset"?15:w=="ikcam"?16:5,a,b);}
+    else if(c=="mt"){std::string w;s>>w;float a=0,b=0;s>>a>>b;if(w=="spawn")app->dbgMotion(0,a,b);else app->dbgMotion(w=="layer"?1:w=="rm"?2:w=="rag"?3:w=="tree"?4:w=="run"?6:w=="emo"?7:w=="face"?8:w=="hero"?9:w=="hface"?10:w=="tnames"?11:w=="bvh"?12:w=="lip"?13:w=="ik"?14:w=="hit"?23:w=="look"?22:w=="lodc"?21:w=="json"?20:w=="emox"?19:w=="crowd"?18:w=="stairs"?17:w=="ikset"?15:w=="ikcam"?16:5,a,b);}
     else if(c=="reset"){std::filesystem::remove_all(data);std::puts("{\"reset\":true}");}
     else if(c=="shot"){std::string p;s>>p;app->render();std::vector<unsigned char> px;r.readPixels(px);stbi_write_png(p.c_str(),r.width(),r.height(),4,px.data(),r.width()*4);
       std::printf("{\"shot\":\"%s\",\"screen\":\"%s\",\"draws\":%d}\n",p.c_str(),app->screenName(),r.stats.draws);}

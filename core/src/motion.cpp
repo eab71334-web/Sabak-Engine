@@ -101,13 +101,16 @@ void ModelInst::update(float dt,float speed){
 // ------------------------------------------------------------------ ragdoll (verlet particles on the main joints, distance constraints, ground plane)
 struct RagState{
   bool inited=false;Vec3 impulse;std::string hitRole;std::vector<TRS> base;std::vector<Vec3> x,o;std::vector<int> node;std::vector<float> rad;std::vector<int> childP;std::vector<std::string> role;
-  struct Con{int a,b;float len;};std::vector<Con> cons;float groundY=0,blend=0,acc=0,g=9.8f,fitK=1.f;int pHips=-1,pSp1=-1,pSp2=-1,pNeck=-1,pClL=-1,pClR=-1,pUlL=-1,pUlR=-1;};
+  struct Con{int a,b;float len;};std::vector<Con> cons;float groundY=0,blend=0,acc=0,g=9.8f,fitK=1.f;bool active=false,hold=false;float stiff=0,strength=0.3f,recover=0.9f,tAct=0;std::vector<Vec3> tgt;int pHips=-1,pSp1=-1,pSp2=-1,pNeck=-1,pClL=-1,pClR=-1,pUlL=-1,pUlR=-1;};
 static const char* RR[]={"hips","spine1","spine2","neck","head","clavL","uparmL","loarmL","handL","clavR","uparmR","loarmR","handR","uplegL","lolegL","footL","uplegR","lolegR","footR"};
 static const char* EDGE[][2]={{"hips","spine1"},{"spine1","spine2"},{"spine2","neck"},{"neck","head"},{"spine2","clavL"},{"clavL","uparmL"},{"uparmL","loarmL"},{"loarmL","handL"},{"spine2","clavR"},{"clavR","uparmR"},{"uparmR","loarmR"},{"loarmR","handR"},
   {"hips","uplegL"},{"uplegL","lolegL"},{"lolegL","footL"},{"hips","uplegR"},{"uplegR","lolegR"},{"lolegR","footR"}};
 static const char* CROSS[][2]={{"uplegL","uplegR"},{"clavL","clavR"},{"spine2","uplegL"},{"spine2","uplegR"},{"hips","clavL"},{"hips","clavR"},{"neck","uplegL"},{"neck","uplegR"},{"head","spine2"},{"uparmL","uparmR"}};
 static int pIdx(const RagState& R,const char* role){for(size_t i=0;i<R.role.size();i++)if(R.role[i]==role)return (int)i;return -1;}
 void ModelInst::ragdollStart(Vec3 impulse,const std::string& hitRole){if(!m||rag)return;rag=std::make_shared<RagState>();rag->impulse=impulse;rag->hitRole=hitRole;}
+// Active ragdoll ("physical animation"): the verlet body keeps being pulled toward the animated pose by muscle strength; a hit knocks it off balance and the muscles win it back.
+void ModelInst::hitReact(Vec3 impulse,const std::string& role,float strength,float recover){if(!m||rag)return;rag=std::make_shared<RagState>();rag->impulse=impulse;rag->hitRole=role;rag->active=true;rag->strength=std::max(0.f,std::min(0.95f,strength));rag->recover=std::max(0.2f,recover);rag->stiff=rag->strength;}
+void ModelInst::activeRagdoll(bool on,float stiffness){if(!m)return;if(!on){if(rag&&rag->active)ragdollStop();return;}if(!rag){rag=std::make_shared<RagState>();rag->active=true;}rag->active=true;rag->hold=true;rag->strength=rag->stiff=std::max(0.f,std::min(1.f,stiffness));}
 void ModelInst::ragdollStop(){if(!rag)return;rag.reset();snap=lastPose;snapK=snap.empty()?1.f:0.f;}
 bool ModelInst::ragdollOn() const{return rag!=nullptr;}
 static void ragInit(const Model& M,RagState& R,const std::vector<TRS>& p){
@@ -118,13 +121,15 @@ static void ragInit(const Model& M,RagState& R,const std::vector<TRS>& p){
   for(auto& e:EDGE){int a=pIdx(R,e[0]),b=pIdx(R,e[1]);if(a<0||b<0)continue;R.cons.push_back({a,b,len(R.x[a]-R.x[b])});if(R.childP[a]<0)R.childP[a]=b;}
   for(auto& e:CROSS){int a=pIdx(R,e[0]),b=pIdx(R,e[1]);if(a<0||b<0)continue;R.cons.push_back({a,b,len(R.x[a]-R.x[b])});}
   R.pHips=pIdx(R,"hips");R.pSp1=pIdx(R,"spine1");R.pSp2=pIdx(R,"spine2");R.pNeck=pIdx(R,"neck");R.pClL=pIdx(R,"clavL");R.pClR=pIdx(R,"clavR");R.pUlL=pIdx(R,"uplegL");R.pUlR=pIdx(R,"uplegR");
-  const float h=1.f/120.f;Vec3 imp=R.impulse*R.fitK;int hp=pIdx(R,R.hitRole.c_str());if(hp<0)hp=R.pHips;
+  const float h=1.f/120.f;Vec3 imp=R.impulse*R.fitK*(R.active?3.f:1.f);int hp=pIdx(R,R.hitRole.c_str());if(hp<0)hp=R.pHips;
   for(size_t i=0;i<R.x.size();i++){float k=(int)i==hp?1.f:0.35f;R.o[i]=R.x[i]-imp*(h*k);}
   R.inited=true;}
 static void ragStep(RagState& R,float dt){
+  if(R.active&&R.tgt.size()!=R.x.size())R.tgt=R.x;
   const float h=1.f/120.f;R.acc+=std::min(dt,0.05f);int steps=0;
   while(R.acc>=h&&steps<6){R.acc-=h;steps++;
-    for(size_t i=0;i<R.x.size();i++){Vec3 v=(R.x[i]-R.o[i])*0.996f;R.o[i]=R.x[i];R.x[i]=R.x[i]+v+Vec3{0,-R.g*h*h,0};}
+    for(size_t i=0;i<R.x.size();i++){float damp=R.active?0.992f-0.05f*R.stiff:0.996f;Vec3 v=(R.x[i]-R.o[i])*damp;R.o[i]=R.x[i];R.x[i]=R.x[i]+v+Vec3{0,-R.g*h*h,0};
+      if(R.active){float k=R.stiff*0.07f;if(R.role[i].rfind("foot",0)==0||R.role[i]=="hips")k*=1.5f;k=std::min(0.5f,k);R.x[i]=R.x[i]+(R.tgt[i]-R.x[i])*k;}}
     for(int it=0;it<6;it++){
       for(auto& c:R.cons){Vec3 d=R.x[c.b]-R.x[c.a];float l=len(d);if(l<1e-7f)continue;float k=(l-c.len)/l*0.5f;R.x[c.a]=R.x[c.a]+d*k;R.x[c.b]=R.x[c.b]-d*k;}
       for(size_t i=0;i<R.x.size();i++){float gy=R.groundY+R.rad[i];if(R.x[i].y<gy){R.x[i].y=gy;float fx=R.x[i].x-R.o[i].x,fz=R.x[i].z-R.o[i].z;R.o[i].x=R.x[i].x-fx*0.55f;R.o[i].z=R.x[i].z-fz*0.55f;R.o[i].y=R.x[i].y;}}}}}
@@ -158,7 +163,12 @@ void ModelInst::postBase(std::vector<TRS>& p){
     for(size_t i=0;i<p.size()&&i<c.size();i++){if(L.mask>=0){bool in=false;for(int k=(int)i;k>=0;k=M.parent[k])if(k==L.mask){in=true;break;}if(!in)continue;}
       float ri[4],dq[4],id[4]={0,0,0,1},sc[4],o[4];qi(r[i].r,ri);qm(ri,c[i].r,dq);qn(dq);nl(id,dq,w,sc);qm(p[i].r,sc,o);qn(o);for(int j=0;j<4;j++)p[i].r[j]=o[j];
       p[i].t=p[i].t+(c[i].t-r[i].t)*w;}}
-  if(rag){if(!rag->inited)ragInit(M,*rag,p);if(rag->base.size()==p.size()){ragStep(*rag,lastDt);ragApply(M,*rag,p,lastDt);}}
+  if(rag){RagState& R=*rag;bool wasInit=R.inited;if(!R.inited)ragInit(M,R,p);
+    if(R.active&&wasInit&&p.size()==R.base.size()){R.base=p;std::vector<Mat4> Wt;std::vector<std::array<float,4>> Qt;worldPQ(M,p,Wt,Qt);R.tgt.resize(R.node.size());for(size_t i=0;i<R.node.size();i++)R.tgt[i]=posM(Wt[R.node[i]]);}
+    else if(R.active)R.tgt=R.x;
+    if(R.active&&!R.hold){R.tAct+=lastDt;float u=std::min(1.f,R.tAct/R.recover);R.stiff=R.strength+(1.f-R.strength)*u*u*(3-2*u);}
+    if(R.base.size()==p.size()){ragStep(R,lastDt);ragApply(M,R,p,lastDt);}
+    if(R.active&&!R.hold&&R.tAct>=R.recover*1.05f)ragdollStop();}
   // twist bones. dst-type (fore/calf): take a fraction of the child's roll about the limb axis; src-type (upper arm / thigh): cancel part of the parent's own roll so it eases in from the shoulder/hip
   if(!twInit){twInit=true;twIdx.clear();twF.clear();for(size_t i=0;i<M.nodeName.size();i++){const std::string& nm=M.nodeName[i];if(nm.rfind("twist_",0)!=0)continue;int pi=M.parent[i];if(pi<0)continue;std::string k=nm.substr(6,4);int ref=-1,ax=-1,type=0;float f=0.5f;
       if(k=="fore"||k=="calf"){for(size_t c=0;c<M.nodeName.size();c++){if(M.parent[c]!=pi||(int)c==(int)i)continue;std::string r=M.boneRole((int)c);if((k=="fore"&&r.rfind("hand",0)==0)||(k=="calf"&&r.rfind("foot",0)==0))ref=(int)c;}ax=ref;}

@@ -64,7 +64,7 @@ struct ModelInst {
   void playTree(const std::string& name); void playAny(const std::string& name);                       // playAny: blend tree if one has that name, else a clip
   void addLayer(const std::string& clip,float weight=1.f,const std::string& maskRole="",float fadeIn=0.10f,float fadeOut=0.25f,bool loop=false);
   void clearLayers(); Vec3 takeRootMotion();                                                              // metres in model-forward space, since last call
-  void ragdollStart(Vec3 impulse=Vec3{0,0,0},const std::string& hitRole="hips"); void ragdollStop(); bool ragdollOn() const;
+  void ragdollStart(Vec3 impulse=Vec3{0,0,0},const std::string& hitRole="hips"); void hitReact(Vec3 impulse,const std::string& role="spine2",float strength=0.30f,float recover=0.9f); void activeRagdoll(bool on,float stiffness=0.5f); void ragdollStop(); bool ragdollOn() const;
   void updateCore(float dt,float speed); void postBase(std::vector<TRS>& p);
   void update(float dt,float speed=1.f);
   std::shared_ptr<struct HairPhys> hairP; float hSway[3]={0,0,0}; float hCol[6][4]={{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0}}; float hClock=0; void hairStep(const Mat4& w,float dt,Vec3 wind={0,0,0});
