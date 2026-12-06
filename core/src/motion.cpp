@@ -192,6 +192,21 @@ bool ModelInst::softUpdate(float dt,float fitS){
 
 namespace sk{
 struct HairPhys{bool init=false;Vec3 pp{0,0,0},pv{0,0,0},o{0,0,0},ov{0,0,0};int ih=-1,nk=-1,sp=-1,ua[2]={-1,-1};bool looked=false;};
+struct ClothPhys{bool init=false;Vec3 pp[3],pv[3],o[3],ov[3];int nd[3]={-1,-1,-1};bool looked=false;};
+void ModelInst::clothStep(const Mat4& w,float dt,Vec3 wind){
+  if(!m||world.empty())return;const Model& M=*m;if(!clothP)clothP=std::make_shared<ClothPhys>();ClothPhys& C=*clothP;
+  if(!C.looked){C.looked=true;for(size_t i=0;i<M.nodeName.size();i++){const std::string& n=M.nodeName[i];if(n=="root")C.nd[0]=(int)i;else if(n=="lowerleg01.L")C.nd[1]=(int)i;else if(n=="lowerleg01.R")C.nd[2]=(int)i;}}
+  if(C.nd[0]<0||C.nd[0]>=(int)world.size())return;dt=std::max(0.001f,std::min(0.05f,dt));cT+=dt;
+  auto toW=[&](const Mat4& a){Vec3 p{a.m[12],a.m[13],a.m[14]};return Vec3{w.m[0]*p.x+w.m[4]*p.y+w.m[8]*p.z+w.m[12],w.m[1]*p.x+w.m[5]*p.y+w.m[9]*p.z+w.m[13],w.m[2]*p.x+w.m[6]*p.y+w.m[10]*p.z+w.m[14]};};
+  Vec3 c0{w.m[0],w.m[1],w.m[2]},c1{w.m[4],w.m[5],w.m[6]},c2{w.m[8],w.m[9],w.m[10]};float s0=std::max(1e-4f,dot(c0,c0)),s1=std::max(1e-4f,dot(c1,c1)),s2=std::max(1e-4f,dot(c2,c2));
+  float t=cT;Vec3 wd=wind+Vec3{std::sin(t*0.8f)*0.5f+std::sin(t*2.1f)*0.2f,0.f,std::cos(t*0.6f)*0.35f+std::sin(t*1.9f)*0.15f}*0.30f;
+  for(int k=0;k<3;k++){if(C.nd[k]<0||C.nd[k]>=(int)world.size())continue;Vec3 pw=toW(world[C.nd[k]]);if(!C.init){C.pp[k]=pw;C.pv[k]=Vec3{0,0,0};C.o[k]=Vec3{0,0,0};C.ov[k]=Vec3{0,0,0};}
+    Vec3 vel=(pw-C.pp[k])*(1.f/dt);Vec3 acc=(vel-C.pv[k])*(1.f/dt);float al=len(acc);if(al>40.f)acc=acc*(40.f/al);C.pp[k]=pw;C.pv[k]=vel;
+    const float K=75.f,Cd=5.2f;int sub=3;float hh=dt/sub;
+    for(int q=0;q<sub;q++){Vec3 a=Vec3{-K*C.o[k].x-Cd*C.ov[k].x-acc.x*0.8f+wd.x*K*0.04f,-K*C.o[k].y-Cd*C.ov[k].y-acc.y*0.35f,-K*C.o[k].z-Cd*C.ov[k].z-acc.z*0.8f+wd.z*K*0.04f};C.ov[k]=C.ov[k]+a*hh;C.o[k]=C.o[k]+C.ov[k]*hh;}
+    float ol=len(C.o[k]);if(ol>0.12f){C.o[k]=C.o[k]*(0.12f/ol);C.ov[k]=C.ov[k]*0.5f;}
+    cS[k][0]=dot(c0,C.o[k])/s0;cS[k][1]=dot(c1,C.o[k])/s1;cS[k][2]=dot(c2,C.o[k])/s2;}
+  C.init=true;}
 void ModelInst::hairStep(const Mat4& w,float dt,Vec3 wind){
   if(std::getenv("SABAK_HAIRDBG"))std::fprintf(stderr,"[hs] m=%p world=%zu\n",(const void*)m,world.size());
   if(!m||world.empty())return;const Model& M=*m;if(!hairP)hairP=std::make_shared<HairPhys>();HairPhys& H=*hairP;

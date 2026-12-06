@@ -68,6 +68,7 @@ struct ModelInst {
   void updateCore(float dt,float speed); void postBase(std::vector<TRS>& p);
   void update(float dt,float speed=1.f);
   std::shared_ptr<struct HairPhys> hairP; float hSway[3]={0,0,0}; float hCol[6][4]={{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0}}; float hClock=0; void hairStep(const Mat4& w,float dt,Vec3 wind={0,0,0});
+  std::shared_ptr<struct ClothPhys> clothP; float cS[3][3]={{0,0,0},{0,0,0},{0,0,0}}; float cT=0; void clothStep(const Mat4& w,float dt,Vec3 wind={0,0,0});   // secondary motion for shirts and trousers (GPU displacement driven by hip/knee motion)
   void evaluate();
   // ---- IK: feet follow the ground (model-space height query), arm reach, object grip with finger shaping
   std::shared_ptr<struct IKState> ik; void ikApply(std::vector<TRS>& p);
