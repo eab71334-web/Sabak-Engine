@@ -43,6 +43,7 @@ void ModelInst::evaluate(){if(!m)return;if(a>=(int)m->anims.size()){a=-1;cur.cle
   joints.resize(M.joints.size()*16);for(size_t j=0;j<M.joints.size();j++){Mat4 jm=w[M.joints[j]]*M.ibm[j];std::memcpy(&joints[j*16],jm.m,64);}}
 
 static void addLoco(Model& m){if(m.animIndex("idle")>=0&&m.animIndex("walk")>=0&&m.animIndex("run")>=0&&m.animIndex("Locomotion")<0){Anim a;a.name="Locomotion";a.dur=1;m.anims.push_back(a);}}
+static void limitJoints(Renderer& r,Model& m);
 static bool loadFbx(Renderer& r,const std::string& path,float targetHeight,Model& out);static bool loadBvh(const std::string& path,Model& out);
 
 // ---- auto-rig: static (unskinned) glTF gets a humanoid skeleton (hero naming) and distance-based skin weights
@@ -102,7 +103,7 @@ bool loadModel(Renderer& r,const std::string& name,float targetHeight,Model& out
     if(n->has_translation)k.t={n->translation[0],n->translation[1],n->translation[2]};if(n->has_rotation)for(int j=0;j<4;j++)k.r[j]=n->rotation[j];if(n->has_scale)k.s={n->scale[0],n->scale[1],n->scale[2]};}
   // skin
   if(d->skins_count>0){cgltf_skin* sk=&d->skins[0];for(size_t j=0;j<sk->joints_count;j++){out.joints.push_back((int)(sk->joints[j]-d->nodes));Mat4 m=Mat4::identity();if(sk->inverse_bind_matrices)cgltf_accessor_read_float(sk->inverse_bind_matrices,j,m.m,16);out.ibm.push_back(m);}}
-  bool rig=d->skins_count==0;if(!rig&&(out.joints.empty()||out.joints.size()>128)){cgltf_free(d);return false;}
+  bool rig=d->skins_count==0;if(!rig&&out.joints.empty()){cgltf_free(d);return false;}
   // materials + textures
   std::map<std::string,unsigned> cache;std::vector<unsigned char> white{255,255,255,255};unsigned wt=r.createTexture(white.data(),1,1);std::map<unsigned,std::pair<std::vector<unsigned char>,std::string>> rawImg;
   auto loadImg=[&](cgltf_texture* t)->unsigned{if(!t||!t->image)return wt;std::string key;int w=0,h=0,c=0;unsigned char* px=nullptr;
@@ -131,6 +132,7 @@ bool loadModel(Renderer& r,const std::string& name,float targetHeight,Model& out
         mp.md.resize(nt);for(size_t k=0;k<nt;k++){cgltf_accessor* tp=nullptr;for(size_t q=0;q<pr->targets[k].attributes_count;q++)if(pr->targets[k].attributes[q].type==cgltf_attribute_type_position)tp=pr->targets[k].attributes[q].data;
           if(!tp||tp->count!=vc)continue;mp.md[k].resize(vc*3);for(size_t v=0;v<vc;v++)cgltf_accessor_read_float(tp,v,&mp.md[k][v*3],3);}}
       out.prims.push_back(std::move(mp));}}
+  limitJoints(r,out);
   // animations
   for(size_t ai=0;ai<d->animations_count;ai++){cgltf_animation* a=&d->animations[ai];Anim an;an.name=a->name?a->name:"anim"+std::to_string(ai);
     for(size_t ci=0;ci<a->channels_count;ci++){cgltf_animation_channel* c=&a->channels[ci];if(!c->target_node||!c->sampler)continue;AnimChannel ch;ch.node=(int)(c->target_node-d->nodes);
@@ -359,6 +361,20 @@ static std::string roleOf(std::string n){size_t c=n.find(':');if(c!=std::string:
   if(has("upleg")||has("upperleg")||has("thigh"))return "upleg"+side;
   if(has("lowerleg")||has("calf")||has("shin")||has("leg"))return "loleg"+side;
   if(has("foot")||has("ankle"))return "foot"+side;return "";}
+// Mobile GPUs get 128 joint matrices per draw. Imported rigs with more bones (finger/face/toe heavy characters) are reduced instead of rejected:
+// the least influential non-body joints are merged into their nearest kept ancestor, vertex indices are remapped and the meshes re-uploaded.
+static void limitJoints(Renderer& r,Model& m){
+  size_t nj=m.joints.size();if(nj<=128)return;
+  std::vector<double> imp(nj,0.0);for(auto& p:m.prims)for(auto& v:p.cv)for(int q=0;q<4;q++)if(v.w[q]>0&&v.j[q]<nj)imp[v.j[q]]+=v.w[q];
+  std::vector<int> ord(nj);for(size_t i=0;i<nj;i++)ord[i]=(int)i;
+  auto score=[&](int j){double sc=imp[j];if(!roleOf(m.nodeName[m.joints[j]]).empty())sc+=1e9;return sc;};
+  std::sort(ord.begin(),ord.end(),[&](int a,int b){return score(a)>score(b);});
+  std::vector<char> keep(nj,0);for(int i=0;i<128;i++)keep[ord[i]]=1;
+  std::vector<int> jOfNode(m.nodeName.size(),-1);for(size_t j=0;j<nj;j++)jOfNode[m.joints[j]]=(int)j;
+  std::vector<int> nw(nj,-1);int c=0;std::vector<int> newJoints;std::vector<Mat4> newIbm;for(size_t j=0;j<nj;j++)if(keep[j]){nw[j]=c++;newJoints.push_back(m.joints[j]);newIbm.push_back(m.ibm[j]);}
+  for(size_t j=0;j<nj;j++){if(keep[j])continue;int nd=m.parent[m.joints[j]],t=-1;while(nd>=0){int jj=jOfNode[nd];if(jj>=0&&keep[jj]){t=nw[jj];break;}nd=m.parent[nd];}if(t<0)t=nw[ord[0]];nw[j]=t;}
+  for(auto& p:m.prims){for(auto& v:p.cv)for(int q=0;q<4;q++)if(v.j[q]<nj)v.j[q]=(unsigned char)nw[v.j[q]];p.mesh=r.uploadSkin(p.cv,p.ci);}
+  m.joints=newJoints;m.ibm=newIbm;}
 int Model::retargetFrom(const Model& src,int& mapped,bool lib){mapped=0;std::map<std::string,int> sr;for(size_t i=0;i<src.nodeName.size();i++){std::string r=roleOf(src.nodeName[i]);if(!r.empty()&&!sr.count(r))sr[r]=(int)i;}
   size_t nn=rest.size();std::vector<int> map(nn,-1);for(size_t i=0;i<nn;i++){std::string r=roleOf(nodeName[i]);if(r.empty())continue;auto it=sr.find(r);if(it!=sr.end()){map[i]=it->second;mapped++;}}
   if(mapped<3)return 0;
@@ -455,7 +471,7 @@ static bool loadFbx(Renderer& r,const std::string& path,float targetHeight,Model
       if(it!=matIdx.end())mi=it->second;else{ModelMat mm;mm.tex=wt;if(mt){const ufbx_material_map& bc=mt->pbr.base_color.has_value?mt->pbr.base_color:mt->fbx.diffuse_color;mm.tex=texOf(bc.texture);if(bc.has_value&&!bc.texture){mm.col[0]=(float)bc.value_vec4.x;mm.col[1]=(float)bc.value_vec4.y;mm.col[2]=(float)bc.value_vec4.z;}}
         mi=(int)out.mats.size();out.mats.push_back(mm);matIdx[key]=mi;}
       ModelPrim mp;mp.mesh=r.uploadSkin(vs,idx);mp.mat=mi;mp.cv=vs;mp.ci=idx;out.prims.push_back(std::move(mp));}}
-  if(out.joints.empty()||out.joints.size()>128||out.prims.empty()){ufbx_free_scene(sc);return false;}
+  limitJoints(r,out);if(out.joints.empty()||out.joints.size()>128||out.prims.empty()){ufbx_free_scene(sc);return false;}
   // animations (baked at 30 fps)
   for(size_t si=0;si<sc->anim_stacks.count;si++){ufbx_anim_stack* st=sc->anim_stacks.data[si];Anim an;an.name=std::string(st->name.data,st->name.length);if(an.name.empty())an.name="clip"+std::to_string(si);
     double t0=st->time_begin,t1=st->time_end;an.dur=(float)std::max(0.0,t1-t0);int fr=std::max(2,(int)std::ceil(an.dur*30)+1);
