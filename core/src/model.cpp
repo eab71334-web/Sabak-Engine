@@ -181,7 +181,7 @@ struct IKState{
   float pel=0,ty[2]={0,0},nrm[2][3]={{0,1,0},{0,1,0}};bool init=false;
   Vec3 hT[2];float hW[2]={0,0};
   bool grab[2]={false,false};Vec3 gC[2];float gR[2]={0.04f,0.04f};float gW[2]={0,0};
-  float curl[2][5]={{0,0,0,0,0},{0,0,0,0,0}};float manual[2]={-1,-1};bool relax=true;
+  Vec3 look;float lookW=0,lkT=0;int lkN[4]={-1,-1,-1,-1};float lkQ[4][4];float sacc[2]={0,0},sT=0;float curl[2][5]={{0,0,0,0,0},{0,0,0,0,0}};float manual[2]={-1,-1};bool relax=true;
   int hand[2]={-1,-1},fing[2][5][3];float axisL[2][5][3][3];Vec3 tipOff[2][5];bool fok=false;int ft[2]={-1,-1},clav[2]={-1,-1};
   std::vector<float> restY;float palmL[2][3]={{0,-1,0},{0,-1,0}};
 };
@@ -191,6 +191,7 @@ static void ikSetup(const Model& M,IKState& S){
   for(size_t i=0;i<n;i++){std::string r=M.boneRole((int)i);if(r=="footL")S.ft[0]=(int)i;else if(r=="footR")S.ft[1]=(int)i;else if(r=="handL")S.hand[0]=(int)i;else if(r=="handR")S.hand[1]=(int)i;else if(r=="clavL")S.clav[0]=(int)i;else if(r=="clavR")S.clav[1]=(int)i;}
   for(int sd=0;sd<2;sd++)if(S.ft[sd]>=0)S.restY.push_back(w[S.ft[sd]].m[13]);else S.restY.push_back(0);
   for(int sd=0;sd<2;sd++)if(S.hand[sd]>=0){const auto& q=wq[S.hand[sd]];float iq[4]={-q[0],-q[1],-q[2],q[3]},v[4]={0,-1,0,0},t1[4],t2[4],qq[4]={q[0],q[1],q[2],q[3]};qmul(iq,v,t1);qmul(t1,qq,t2);S.palmL[sd][0]=t2[0];S.palmL[sd][1]=t2[1];S.palmL[sd][2]=t2[2];}
+  for(size_t i=0;i<n;i++){const std::string& nm=M.nodeName[i];int k=nm=="neck01"?0:nm=="head"?1:nm=="eye.L"?2:nm=="eye.R"?3:-1;if(k>=0){S.lkN[k]=(int)i;for(int j=0;j<4;j++)S.lkQ[k][j]=wq[i][j];}}
   S.fok=true;
   for(int sd=0;sd<2&&S.fok;sd++)for(int f=0;f<5;f++)for(int j=0;j<3;j++){char b[40];std::snprintf(b,sizeof b,"finger%d-%d.%c",f+1,j+1,sd?'R':'L');int id=-1;for(size_t i=0;i<n;i++)if(M.nodeName[i]==b){id=(int)i;break;}S.fing[sd][f][j]=id;if(id<0)S.fok=false;}
   if(!S.fok)return;
@@ -212,6 +213,7 @@ static void curlFinger(const Model& M,IKState& S,std::vector<TRS>& p,int sd,int 
 void ModelInst::ikFeet(std::function<bool(float,float,float&,Vec3&)> g,float w){if(!ik)ik=std::make_shared<IKState>();ik->ground=g;ik->feetOn=(bool)g&&w>0;ik->feetW=w;}
 void ModelInst::ikHand(int side,Vec3 target,float w){if(!ik)ik=std::make_shared<IKState>();side&=1;ik->hT[side]=target;ik->hW[side]=w;}
 void ModelInst::ikGrab(int side,Vec3 center,float radius,float w){if(!ik)ik=std::make_shared<IKState>();side&=1;ik->grab[side]=w>0;ik->gC[side]=center;ik->gR[side]=radius;ik->gW[side]=w;ik->hT[side]=center;ik->hW[side]=w;}
+void ModelInst::ikLook(Vec3 target,float w){if(!ik)ik=std::make_shared<IKState>();ik->look=target;ik->lookW=w;}
 void ModelInst::ikRelease(int side){if(!ik)return;side&=1;ik->grab[side]=false;ik->gW[side]=0;ik->hW[side]=0;ik->manual[side]=-1;}
 void ModelInst::ikHandPose(int side,float curl){if(!ik)ik=std::make_shared<IKState>();ik->manual[side&1]=curl;}
 void ModelInst::ikApply(std::vector<TRS>& p){
@@ -236,6 +238,15 @@ void ModelInst::ikApply(std::vector<TRS>& p){
       int pa=M.parent[f];float pq[4]={0,0,0,1};if(pa>=0)for(int j=0;j<4;j++)pq[j]=wq[pa][j];float nw[4],ip[4]={-pq[0],-pq[1],-pq[2],pq[3]},loc[4];qmul(part,wq[f].data(),nw);qmul(ip,nw,loc);qnorm(loc);for(int j=0;j<4;j++)p[f].r[j]=loc[j];
       wq.clear();worldPose(M,p,w,wq);}}
   else if(S.feetOn==false&&std::fabs(S.pel)>1e-4f){S.pel*=std::exp(-dt*12.f);}
+  // ---- look-at: neck, head and eyes turn toward a model-space target (eyes get the rest of the angle, with tiny saccades)
+  if(S.lookW>0.001f&&S.lkN[1]>=0&&S.lkN[2]>=0){
+    S.sT+=dt;if(S.sT>0.6f+0.9f*std::fabs(std::sin(S.sT*12.9f))){S.sT=0;S.sacc[0]=((int)(S.lkT*977)%7-3)*0.004f;S.sacc[1]=((int)(S.lkT*613)%5-2)*0.004f;}S.lkT+=dt;
+    const float share[4]={0.20f,0.35f,1.f,1.f},maxd[4]={20.f,35.f,32.f,32.f};
+    for(int k=0;k<4;k++){int nd=S.lkN[k];if(nd<0)continue;worldPose(M,p,w,wq);Vec3 P=posOf(w[nd]);if(k==3)P=posOf(w[nd]);Vec3 d=S.look-P;float dl=L(d);if(dl<1e-4f)continue;d=d*(1/dl);d.x+=(k>=2?S.sacc[0]:0.f);d.y+=(k>=2?S.sacc[1]:0.f);
+      float iq[4]={-S.lkQ[k][0],-S.lkQ[k][1],-S.lkQ[k][2],S.lkQ[k][3]},rel[4],fv[4]={0,0,1,0},t1[4],t2[4];qmul(wq[nd].data(),iq,rel);float irel[4]={-rel[0],-rel[1],-rel[2],rel[3]};qmul(rel,fv,t1);qmul(t1,irel,t2);Vec3 f{t2[0],t2[1],t2[2]};
+      float q[4];qarc(f,d,q);float ang=2.f*std::acos(std::min(1.f,std::fabs(q[3])));float fct=ang>1e-4f?std::min(share[k],maxd[k]*0.0174533f/ang):0.f;fct*=std::min(1.f,S.lookW);
+      float id[4]={0,0,0,1},part[4];float sg=q[3]<0?-1.f:1.f;for(int j=0;j<4;j++)part[j]=id[j]+(q[j]*sg-id[j])*fct;qnorm(part);
+      int pa=M.parent[nd];float pq[4]={0,0,0,1};if(pa>=0)for(int j=0;j<4;j++)pq[j]=wq[pa][j];float nw[4],ip[4]={-pq[0],-pq[1],-pq[2],pq[3]},loc[4];qmul(part,wq[nd].data(),nw);qmul(ip,nw,loc);qnorm(loc);for(int j=0;j<4;j++)p[nd].r[j]=loc[j];}}
   // ---- relaxed hands + grips
   for(int sd=0;sd<2;sd++){
     // arm reach

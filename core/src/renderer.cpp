@@ -93,13 +93,13 @@ void main(){ vec3 albedo=vC;
     else if(uKind==3){ float st=vn(vec2(vUV.x*900.0,vUV.y*40.0)); albedo*=mix(1.0,0.45+1.1*st,lod); specK=0.22; specP=40.0; sheen=0.15; }
     else if(uKind==4){ specK=1.2; specP=200.0;
       if(dot(albedo,vec3(0.3333))<0.55){   // iris (darker than the sclera on the same sphere UVs): radial fibres, limbal ring, pupil
-        vec2 q=vec2((vUV.x-0.25)*6.2832,(vUV.y-0.5)*3.1416); float r=length(q); float an=atan(q.y,q.x);
+        vec2 q=vec2((vUV.x-0.25)*6.2832,(vUV.y-0.5)*3.1416); { vec3 vt=V-N*dot(V,N); q-=vec2(dot(vt,T),-dot(vt,B))*0.10*(1.0-smoothstep(0.0,1.2,length(q))); }   /* cornea refraction: the iris sits behind the lens, so it shifts with the view angle */ float r=length(q); float an=atan(q.y,q.x);
         float fib=0.78+0.44*vn(vec2(an*7.0,r*4.0)); float fib2=0.85+0.30*vn(vec2(an*19.0+3.0,r*9.0));
         vec3 inner=albedo*vec3(1.45,1.28,0.75); vec3 ir=mix(inner,albedo*0.78,smoothstep(0.30,0.70,r))*fib*fib2;
         float limb=smoothstep(0.62,0.95,r); ir*=1.0-0.80*limb; float pup=smoothstep(0.20,0.27,r); albedo=ir*pup+vec3(0.004)*(1.0-pup); specK=1.6; specP=140.0; } else { albedo*=vec3(1.05,1.0,0.92); envK=0.0; sssK=0.6; } }
     else if(uKind==5){ specK=1.6; specP=140.0; envK=0.05; envT=0.0; albedo*=0.975+0.025*vn(vUV*300.0); }
     else if(uKind==15){ specK=1.6; specP=140.0; envK=0.05; envT=0.0; albedo*=0.975+0.025*vn(vUV*300.0);
-      vec2 q=vec2((vUV.x-0.25)*6.2832,(vUV.y-0.5)*3.1416); float r=length(q); float an=atan(q.y,q.x);
+      vec2 q=vec2((vUV.x-0.25)*6.2832,(vUV.y-0.5)*3.1416); { vec3 vt=V-N*dot(V,N); q-=vec2(dot(vt,T),-dot(vt,B))*0.10*(1.0-smoothstep(0.0,1.2,length(q))); }   /* cornea refraction: the iris sits behind the lens, so it shifts with the view angle */ float r=length(q); float an=atan(q.y,q.x);
       float fib=0.78+0.44*vn(vec2(an*7.0,r*4.0)); float fib2=0.85+0.30*vn(vec2(an*19.0+3.0,r*9.0));
       vec3 inner=albedo*vec3(1.45,1.28,0.75); vec3 ir=mix(inner,albedo*0.78,smoothstep(0.36,0.80,r))*fib*fib2;
       float limb=smoothstep(0.72,1.02,r); ir*=1.0-0.80*limb; float pup=smoothstep(0.26,0.33,r); albedo=ir*pup+vec3(0.004)*(1.0-pup); }

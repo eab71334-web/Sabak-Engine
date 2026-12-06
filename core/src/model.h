@@ -73,7 +73,7 @@ struct ModelInst {
   // ---- IK: feet follow the ground (model-space height query), arm reach, object grip with finger shaping
   std::shared_ptr<struct IKState> ik; void ikApply(std::vector<TRS>& p);
   void ikFeet(std::function<bool(float,float,float&,Vec3&)> ground,float w=1.f);
-  void ikHand(int side,Vec3 target,float w=1.f); void ikGrab(int side,Vec3 center,float radius,float w=1.f); void ikRelease(int side); void ikHandPose(int side,float curl);
+  void ikHand(int side,Vec3 target,float w=1.f); void ikGrab(int side,Vec3 center,float radius,float w=1.f); void ikRelease(int side); void ikLook(Vec3 target,float w=1.f); void ikHandPose(int side,float curl);
 };
 void quatToEuler(const float* q,Vec3& deg);
 void ik2(const Model& m,std::vector<TRS>& p,int end,Vec3 target);   // 2-bone IK: moves `end` to target by rotating its parent and grandparent

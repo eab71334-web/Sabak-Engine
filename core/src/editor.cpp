@@ -328,6 +328,7 @@ void App::dbgMotion(int op,float a,float b){
   if(op==20){CharDef d;d.name="T \"q\"";d.height=1.83f;d.hv[3]=0.77f;d.xs[5]=0.31f;d.hair=6;d.hairDab(0.1f,1.6f,0.05f,0.8f,3);d.col[1]=0x123456;d.skinP[1]=0.4f;bool s=d.saveJson("/tmp/t.json");CharDef e;bool l=e.load("/tmp/t.json");std::printf("{\"json\":{\"save\":%d,\"load\":%d,\"h\":%.2f,\"hv3\":%.2f,\"xs5\":%.2f,\"hair\":%d,\"hm\":%d,\"col\":%x,\"wr\":%.1f}}\n",(int)s,(int)l,e.height,e.hv[3],e.xs[5],e.hair,(int)e.hmap.size(),e.col[1],e.skinP[1]);return;}
   if(op==21){Model* hm=modelFor("gen:hero");if(!hm)return;long t0=0;for(auto& p:hm->prims)if(hm->mats[std::min<size_t>(p.mat,hm->mats.size()-1)].kind<16)t0+=p.ci.size()/3;long tl[4]={0,0,0,0};for(int lv=1;lv<=4;lv++)for(auto& p:hm->prims){int k=hm->mats[std::min<size_t>(p.mat,hm->mats.size()-1)].kind;if(k==1||k==2){hm->lodMeshOf(*r_,p,lv);tl[lv-1]+=p.lodTris[lv-1];}}
     long b0=0;for(auto& p:hm->prims){int k=hm->mats[std::min<size_t>(p.mat,hm->mats.size()-1)].kind;if(k==1||k==2)b0+=p.ci.size()/3;}std::printf("{\"lod\":{\"nonHairTris\":%ld,\"bodyClothTris\":%ld,\"lod1\":%ld,\"lod2\":%ld,\"lod3\":%ld,\"lod4\":%ld}}\n",t0,b0,tl[0],tl[1],tl[2],tl[3]);return;}
+  if(op==22){for(auto& kv:minst_)if(kv.first.first==&vcScene_)kv.second.ikLook(Vec3{a,1.62f+b,1.2f},1.f);return;}
   if(op==6){for(int i=0;i<(int)a;i++){update(1/60.f);render();}return;}
   if(!e)return;ModelInst* mi=nullptr;for(auto& kv:minst_)if(kv.first.first==&scene_&&kv.first.second==e->id)mi=&kv.second;
   if(!mi||!mi->m){std::puts("{\"mt\":\"no instance\"}");return;}const Model& M=*mi->m;
