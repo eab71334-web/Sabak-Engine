@@ -158,6 +158,7 @@ void ModelInst::postBase(std::vector<TRS>& p){
   if(!m||p.empty())return;const Model& M=*m;
   if(snapK<1&&snap.size()==p.size()){float k=snapK*snapK*(3-2*snapK);for(size_t i=0;i<p.size();i++){TRS& o=p[i];const TRS& s=snap[i];o.t=s.t+(o.t-s.t)*k;o.s=s.s+(o.s-s.s)*k;float r[4];nl(s.r,o.r,k,r);for(int j=0;j<4;j++)o.r[j]=r[j];}}
   if(rootMotion){int hn=M.rootNode();if(hn>=0){std::vector<TRS> tmp;if(treeI>=0)M.sampleTree(treeI,param,0.f,tmp);else if(loco)M.sampleLoco(param,0.f,tmp);else M.sample(a,0.f,tmp);if(hn<(int)tmp.size()){p[hn].t.x=tmp[hn].t.x;p[hn].t.z=tmp[hn].t.z;}}}
+  if(mm)mmPose(p);
   for(const AddLayer& L:layers){int ai=M.animIndex(L.clip);if(ai<0)continue;std::vector<TRS> c,r;M.sample(ai,L.t,c);M.sample(ai,0.f,r);float d=M.anims[ai].dur;
     float fin=std::min(1.f,L.age/L.fadeIn),fout=L.loop?1.f:std::min(1.f,std::max(0.f,(d-L.t))/L.fadeOut);float e=std::min(fin,fout);e=e*e*(3-2*e);float w=L.weight*e;if(w<=0.001f)continue;
     for(size_t i=0;i<p.size()&&i<c.size();i++){if(L.mask>=0){bool in=false;for(int k=(int)i;k>=0;k=M.parent[k])if(k==L.mask){in=true;break;}if(!in)continue;}

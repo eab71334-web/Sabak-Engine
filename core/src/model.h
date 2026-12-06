@@ -69,6 +69,8 @@ struct ModelInst {
   void update(float dt,float speed=1.f);
   std::shared_ptr<struct HairPhys> hairP; float hSway[3]={0,0,0}; float hCol[6][4]={{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0}}; float hClock=0; void hairStep(const Mat4& w,float dt,Vec3 wind={0,0,0});
   std::shared_ptr<struct ClothPhys> clothP; float cS[3][3]={{0,0,0},{0,0,0},{0,0,0}}; float cT=0; void clothStep(const Mat4& w,float dt,Vec3 wind={0,0,0});   // secondary motion for shirts and trousers (GPU displacement driven by hip/knee motion)
+  // ---- Motion Matching: mmBuild(prefix) indexes the clips, then call mmUpdate every frame with the desired velocity (character space, m/s) and apply mmTake() to the entity
+  std::shared_ptr<struct MMState> mm; bool mmBuild(const std::string& clipPrefix="",float stepSec=0.067f); void mmUpdate(float dt,float desiredX,float desiredZ,float speedScale=1.f); Vec3 mmTake(float& yawDelta); void mmPose(std::vector<TRS>& p); bool mmOn() const;
   void evaluate();
   // ---- IK: feet follow the ground (model-space height query), arm reach, object grip with finger shaping
   std::shared_ptr<struct IKState> ik; void ikApply(std::vector<TRS>& p);

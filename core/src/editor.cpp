@@ -333,6 +333,14 @@ void App::dbgMotion(int op,float a,float b){
     for(auto& kv:minst_)if(kv.first.first==&scene_&&kv.first.second==en.id){ModelInst& mi=kv.second;const Model& M=*mi.m;int hp=M.roleNodeIdx("hips"),hd=M.roleNodeIdx("head");float h0=mi.world[hd].m[12],z0=mi.world[hd].m[14];
       if(a>0.5f)mi.hitReact(Vec3{0,0.5f,-5.f},"spine2",0.30f,0.9f);float maxd=0;int endF=-1;for(int f=0;f<150;f++){update(1/60.f);render();float dx=mi.world[hd].m[12]-h0,dz=mi.world[hd].m[14]-z0;maxd=std::max(maxd,std::sqrt(dx*dx+dz*dz));if(endF<0&&!mi.ragdollOn()&&a>0.5f)endF=f;if(f%30==29)std::printf("{\"t\":%d,\"headDev\":%.3f,\"rag\":%d}\n",f+1,std::sqrt(dx*dx+dz*dz),(int)mi.ragdollOn());}
       (void)hp;std::printf("{\"hit\":{\"maxHeadDeviation\":%.3f,\"endedAtFrame\":%d}}\n",maxd,endF);}return;}
+  if(op==24){if(scr_!=EDITOR)go(EDITOR);Model* hm=modelFor("gen:hero");if(!hm)return;int added=0;std::error_code ec;std::vector<std::string> fl;for(auto& f:std::filesystem::directory_iterator(g_assetDir+"/mocap",ec))if(f.path().extension()==".bvh")fl.push_back(f.path().string());std::sort(fl.begin(),fl.end());
+    for(auto& f:fl){Model src;int mp=0;if(loadModel(*r_,f,hm->height,src))added+=hm->retargetFrom(src,mp,true);}
+    scene_=Scene();auto& en=scene_.add(P_MODEL,"MM");en.asset="gen:hero";en.pos={0,0,0};en.anim="idle";for(int i=0;i<5;i++){update(1/60.f);render();}
+    for(auto& kv:minst_)if(kv.first.first==&scene_&&kv.first.second==en.id){ModelInst& mi=kv.second;auto t0=std::chrono::steady_clock::now();bool ok=mi.mmBuild(std::getenv("SABAK_MMSET")?std::getenv("SABAK_MMSET"):"");double bms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t0).count();std::printf("{\"mm\":{\"clipsAdded\":%d,\"built\":%d,\"buildMs\":%.0f}}\n",added,(int)ok,bms);if(!ok)return;
+      float px=0,pz=0,yaw=0;float sumSearch=0;for(int f=0;f<720;f++){float tt=f/60.f;float dx=0,dz=0;if(tt>=1.f&&tt<4.f){dz=1.4f;}else if(tt>=4.f&&tt<7.f){dz=1.2f;dx=0.9f;}else if(tt>=7.f&&tt<9.f){dz=3.2f;}else if(tt>=9.f){dz=0;}
+        auto s0=std::chrono::steady_clock::now();mi.mmUpdate(1/60.f,dx,dz);sumSearch+=(float)std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-s0).count();float yw;Vec3 mv=mi.mmTake(yw);yaw+=yw;px+=std::sin(yaw)*mv.z+std::cos(yaw)*mv.x;pz+=std::cos(yaw)*mv.z-std::sin(yaw)*mv.x;
+        if(f%60==59)std::printf("{\"t\":%.0f,\"clip\":\"%s\",\"x\":%.2f,\"z\":%.2f,\"yawDeg\":%.0f}\n",tt+1/60.f,mi.cur.c_str(),px,pz,yaw*57.2958f);}
+      std::printf("{\"avgMmUpdateMs\":%.3f}\n",sumSearch/720);}return;}
   if(op==6){for(int i=0;i<(int)a;i++){update(1/60.f);render();}return;}
   if(!e)return;ModelInst* mi=nullptr;for(auto& kv:minst_)if(kv.first.first==&scene_&&kv.first.second==e->id)mi=&kv.second;
   if(!mi||!mi->m){std::puts("{\"mt\":\"no instance\"}");return;}const Model& M=*mi->m;

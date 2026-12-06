@@ -540,3 +540,65 @@ int Model::lodMeshOf(Renderer& r,const ModelPrim& pc,int lod) const{
   if(ni.empty()){p.lodMesh[li]=p.mesh;return p.mesh;}
   p.lodTris[li]=(int)ni.size()/3;p.lodMesh[li]=r.uploadSkin(nv,ni);return p.lodMesh[li];}
 }
+
+namespace sk {
+// ------------------------------------------------------------------ Motion Matching
+// Database = every clip sampled at 30 fps. Each frame has a feature vector: feet positions + velocities (character space), hip velocity, and the future root path
+// (+0.2/0.4/0.6 s) with future heading. Every 0.1 s the desired trajectory from the player's input is compared with all frames (normalised, weighted); if a clearly better
+// frame exists the pose is cross-faded to it. The clip root yaw/translation is extracted and handed to the game (mmTake) so the body follows the mocap exactly.
+struct MMFrame{int clip;float t;float f[20];};
+struct MMState{bool on=false;std::vector<MMFrame> db;std::vector<float> mean,inv,wgt;struct CD{float dur;std::vector<float> hx,hz,psi;};std::vector<CD> cd;std::vector<int> clipIdx;
+  int cur=-1;float tcur=0,timer=0,psi=0,psi0=0;Vec3 mv;float yawAcc=0;float vdx=0,vdz=0;int hips=-1;int nfeat=20;std::vector<int> curFrameOf;int lastCost=0;};
+static float wrapPi(float a){while(a>3.14159265f)a-=6.2831853f;while(a<-3.14159265f)a+=6.2831853f;return a;}
+static float lerpAt(const std::vector<float>& v,float t){float x=t*30.f;int i=(int)std::floor(x);if(i<0)return v.front();if(i>=(int)v.size()-1)return v.back();float f=x-i;return v[i]+(v[i+1]-v[i])*f;}
+static float lerpAng(const std::vector<float>& v,float t){float x=t*30.f;int i=(int)std::floor(x);if(i<0)return v.front();if(i>=(int)v.size()-1)return v.back();float f=x-i;return v[i]+wrapPi(v[i+1]-v[i])*f;}
+bool ModelInst::mmBuild(const std::string& prefix,float stepSec){
+  if(!m)return false;const Model& M=*m;mm=std::make_shared<MMState>();MMState& S=*mm;S.hips=M.roleNodeIdx("hips");int fl=M.roleNodeIdx("footL"),fr=M.roleNodeIdx("footR"),ul=M.roleNodeIdx("uplegL"),ur=M.roleNodeIdx("uplegR");if(S.hips<0||fl<0||fr<0||ul<0||ur<0){mm.reset();return false;}
+  struct Raw{std::vector<float> fx,fy,fz,gx,gy,gz;};std::vector<Raw> raw;
+  for(size_t ai=(size_t)M.builtin;ai<M.anims.size();ai++){const std::string& nm=M.anims[ai].name;{bool inc=prefix.empty()||prefix[0]=='-',ex=false;size_t p0=0;while(p0<=prefix.size()){size_t p1=prefix.find(',',p0);if(p1==std::string::npos)p1=prefix.size();std::string tk=prefix.substr(p0,p1-p0);p0=p1+1;if(tk.empty())continue;if(tk[0]=='-'){if(nm.find(tk.substr(1))!=std::string::npos)ex=true;}else if(nm.find(tk)!=std::string::npos)inc=true;}if(!inc||ex)continue;}float dur=M.anims[ai].dur;if(dur<0.9f)continue;int N=(int)std::floor(dur*30.f)+1;
+    MMState::CD cd;cd.dur=dur;Raw R;std::vector<TRS> pose;std::vector<Mat4> w;std::vector<std::array<float,4>> wq;
+    for(int i=0;i<N;i++){M.sample((int)ai,i/30.f,pose);worldPose(M,pose,w,wq);Vec3 h=posOf(w[S.hips]),L=posOf(w[ul]),Rr=posOf(w[ur]);Vec3 side=L-Rr;float psi=std::atan2(-side.z,side.x);   // forward = (-side.z,0,side.x)  ->  yaw measured from +z
+      float fw_x=-side.z,fw_z=side.x;psi=std::atan2(fw_x,fw_z);cd.hx.push_back(h.x);cd.hz.push_back(h.z);cd.psi.push_back(psi);Vec3 a=posOf(w[fl]),b=posOf(w[fr]);R.fx.push_back(a.x);R.fy.push_back(a.y);R.fz.push_back(a.z);R.gx.push_back(b.x);R.gy.push_back(b.y);R.gz.push_back(b.z);}
+    for(int i=1;i<N;i++)cd.psi[i]=cd.psi[i-1]+wrapPi(cd.psi[i]-cd.psi[i-1]);   // unwrap
+    S.clipIdx.push_back((int)ai);S.cd.push_back(cd);raw.push_back(R);}
+  if(S.cd.empty()){mm.reset();return false;}
+  auto loc=[&](float dx,float dz,float psi,float& x,float& z){float c=std::cos(psi),s=std::sin(psi);x=c*dx-s*dz;z=s*dx+c*dz;};   // rotate by -psi
+  for(size_t c=0;c<S.cd.size();c++){auto& cd=S.cd[c];auto& R=raw[c];int N=(int)cd.hx.size();int st=std::max(1,(int)std::round(stepSec*30.f));
+    for(int i=0;i<N;i+=st){float t=i/30.f;if(t+0.62f>cd.dur)break;float psi=cd.psi[i];MMFrame fr_;fr_.clip=(int)c;fr_.t=t;float* f=fr_.f;auto at=[&](const std::vector<float>& v,float tt){return lerpAt(v,tt);};
+      auto relFoot=[&](const std::vector<float>& X,const std::vector<float>& Z,float tt,float& ox,float& oz){loc(at(X,tt)-cd.hx[i],at(Z,tt)-cd.hz[i],psi,ox,oz);};
+      float x,z;relFoot(R.fx,R.fz,t,x,z);f[0]=x;f[1]=R.fy[i];f[2]=z;relFoot(R.gx,R.gz,t,x,z);f[3]=x;f[4]=R.gy[i];f[5]=z;
+      float t0=std::max(0.f,t-0.1f),t1=std::min(cd.dur,t+0.1f),dt=std::max(1e-3f,t1-t0);float vx,vz;loc((at(cd.hx,t1)-at(cd.hx,t0))/dt,(at(cd.hz,t1)-at(cd.hz,t0))/dt,psi,vx,vz);f[6]=vx;f[7]=vz;
+      float ax,az;loc((at(R.fx,t1)-at(R.fx,t0))/dt,(at(R.fz,t1)-at(R.fz,t0))/dt,psi,ax,az);f[8]=ax-vx;f[9]=az-vz;loc((at(R.gx,t1)-at(R.gx,t0))/dt,(at(R.gz,t1)-at(R.gz,t0))/dt,psi,ax,az);f[10]=ax-vx;f[11]=az-vz;
+      for(int k=0;k<3;k++){float tt=t+0.2f*(k+1);loc(at(cd.hx,tt)-cd.hx[i],at(cd.hz,tt)-cd.hz[i],psi,x,z);f[12+k*2]=x;f[13+k*2]=z;}
+      f[18]=wrapPi(lerpAng(cd.psi,t+0.4f)-psi);f[19]=wrapPi(lerpAng(cd.psi,t+0.6f)-psi);S.db.push_back(fr_);}}
+  if(std::getenv("SABAK_MMDBG")){for(size_t c=0;c<S.cd.size();c++){auto& cd=S.cd[c];int N=(int)cd.hx.size();float len=0;for(int i=1;i<N;i++)len+=std::hypot(cd.hx[i]-cd.hx[i-1],cd.hz[i]-cd.hz[i-1]);std::printf("mmdbg %-22s dur=%.1f speed=%.2f m/s fit=%.2f\n",M.anims[S.clipIdx[c]].name.c_str(),cd.dur,len/std::max(0.1f,cd.dur),M.fit);}}
+  int D=20;S.mean.assign(D,0);S.inv.assign(D,1);for(auto& f:S.db)for(int d=0;d<D;d++)S.mean[d]+=f.f[d];for(int d=0;d<D;d++)S.mean[d]/=std::max<size_t>(1,S.db.size());
+  std::vector<float> var(D,0);for(auto& f:S.db)for(int d=0;d<D;d++){float x=f.f[d]-S.mean[d];var[d]+=x*x;}for(int d=0;d<D;d++)S.inv[d]=1.f/std::max(0.02f,std::sqrt(var[d]/std::max<size_t>(1,S.db.size())));
+  const float wt[20]={0.7f,0.4f,0.7f,0.7f,0.4f,0.7f,1.f,1.f,0.6f,0.6f,0.6f,0.6f,1.6f,1.6f,1.4f,1.4f,1.2f,1.2f,1.f,1.f};S.wgt.assign(wt,wt+20);
+  S.on=true;S.cur=-1;return true;}
+static float mmCost(const MMState& S,const float* q,const MMFrame& f,int d0,int d1){float c=0;for(int d=d0;d<d1;d++){float x=(f.f[d]-q[d])*S.inv[d]*S.wgt[d];c+=x*x;}return c;}
+void ModelInst::mmUpdate(float dt,float desiredX,float desiredZ,float speedScale){
+  if(!mm||!mm->on||!m)return;MMState& S=*mm;S.vdx=desiredX;S.vdz=desiredZ;S.timer-=dt;
+  bool need=S.cur<0||S.timer<=0;if(S.cur>=0){const auto& cd=S.cd[S.db[S.cur].clip];if(S.tcur+0.65f>cd.dur)need=true;}
+  if(need){S.timer=0.1f;float q[20];
+    // current pose features come from the frame we are playing; the trajectory part comes from the player's input
+    if(S.cur>=0){const MMFrame& c=S.db[S.cur];for(int d=0;d<12;d++)q[d]=c.f[d];}else{for(int d=0;d<12;d++)q[d]=S.mean[d];}
+    float vcx=S.cur>=0?S.db[S.cur].f[6]:desiredX,vcz=S.cur>=0?S.db[S.cur].f[7]:desiredZ;if(S.cur<0){q[6]=desiredX;q[7]=desiredZ;}const float tau=0.28f;float speed=std::sqrt(desiredX*desiredX+desiredZ*desiredZ);float hd=speed>0.25f?std::atan2(desiredX,desiredZ):0.f;
+    for(int k=0;k<3;k++){float T=0.2f*(k+1);float e=std::exp(-T/tau);q[12+k*2]=desiredX*T+(vcx-desiredX)*tau*(1-e);q[13+k*2]=desiredZ*T+(vcz-desiredZ)*tau*(1-e);}
+    q[18]=hd*(1.f-std::exp(-0.4f/0.35f));q[19]=hd*(1.f-std::exp(-0.6f/0.35f));
+    int best=-1;float bc=1e30f;for(size_t i=0;i<S.db.size();i++){float c=mmCost(S,q,S.db[i],0,20);{float sp=std::hypot(S.db[i].f[6],S.db[i].f[7]),ds=std::hypot(desiredX,desiredZ);float e=sp-ds;c+=e*e*0.8f;}if(c<bc){bc=c;best=(int)i;}}
+    float cc=1e30f;if(S.cur>=0&&S.tcur+0.65f<=S.cd[S.db[S.cur].clip].dur){MMFrame cf=S.db[S.cur];cf.t=S.tcur;
+      // evaluate the continuing frame with its own trajectory features taken at the current time (nearest stored frame)
+      int ni=S.cur;float bd=1e9f;for(size_t i=0;i<S.db.size();i++)if(S.db[i].clip==S.db[S.cur].clip){float dd=std::fabs(S.db[i].t-S.tcur);if(dd<bd){bd=dd;ni=(int)i;}}cc=mmCost(S,q,S.db[ni],0,20);}
+    if(best>=0&&(S.cur<0||bc<cc*0.8f-0.15f)){bool newClip=S.cur<0||S.db[best].clip!=S.db[S.cur].clip||std::fabs(S.db[best].t-S.tcur)>0.25f;
+      if(newClip){if(!lastPose.empty()){snap=lastPose;snapK=0.f;}S.cur=best;S.tcur=S.db[best].t;const auto& cd=S.cd[S.db[best].clip];S.psi=lerpAng(cd.psi,S.tcur);S.psi0=S.psi;}}
+    a=S.clipIdx[S.db[S.cur].clip];cur=m->anims[a].name;loop=false;loco=false;treeI=-1;prev=-1;blend=1;}
+  if(S.cur<0)return;const auto& cd=S.cd[S.db[S.cur].clip];float t0=S.tcur;S.tcur=std::min(cd.dur,S.tcur+dt*speedScale);
+  float dx=lerpAt(cd.hx,S.tcur)-lerpAt(cd.hx,t0),dz=lerpAt(cd.hz,S.tcur)-lerpAt(cd.hz,t0);float ps0=lerpAng(cd.psi,t0),ps1=lerpAng(cd.psi,S.tcur);float c=std::cos(ps0),s=std::sin(ps0);
+  S.mv=S.mv+Vec3{c*dx-s*dz,0,s*dx+c*dz}*(m->fit);S.yawAcc+=ps1-ps0;S.psi=ps1;t=S.tcur;a=S.clipIdx[S.db[S.cur].clip];update(dt,0.f);}
+Vec3 ModelInst::mmTake(float& yaw){if(!mm){yaw=0;return Vec3{0,0,0};}Vec3 r=mm->mv;yaw=mm->yawAcc;mm->mv=Vec3{0,0,0};mm->yawAcc=0;return r;}
+void ModelInst::mmPose(std::vector<TRS>& p){
+  if(!mm||!mm->on||mm->hips<0||mm->hips>=(int)p.size())return;TRS& h=p[mm->hips];float ps=-mm->psi;float c=std::cos(ps),s=std::sin(ps);h.t.x=0;h.t.z=0;   // body faces model-forward; the game turns the entity by the extracted yaw
+  float h2=ps*0.5f,q[4]={0,std::sin(h2),0,std::cos(h2)},o[4];qmul(q,h.r,o);for(int j=0;j<4;j++)h.r[j]=o[j];}
+bool ModelInst::mmOn() const{return mm&&mm->on;}
+}
