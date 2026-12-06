@@ -31,7 +31,7 @@ struct Model {
   float sway[3]={0,0,0};   // hair sway (model space), applied in the vertex shader to kind-16 meshes
   std::string name; std::vector<ModelPrim> prims; std::vector<ModelMat> mats;
   std::vector<int> parent; std::vector<std::string> nodeName; std::vector<TRS> rest; std::vector<int> joints; std::vector<Mat4> ibm; std::vector<Anim> anims;
-  std::vector<std::string> morphNames; mutable std::vector<float> morphW; void applyMorphs(Renderer& r) const; int morphIndex(const std::string& n) const;
+  std::vector<std::string> morphNames; mutable int flState=0,flHead=-1; mutable float flm[10]={0}; mutable Mat4 flInvRest; bool faceLandmarks() const; mutable std::vector<float> morphW; void applyMorphs(Renderer& r) const; int morphIndex(const std::string& n) const;
   float fit=1, foot=0, height=1.8f, radius=1.2f;       // fit scales the raw model to `height` metres, foot is the raw min Y
   int animIndex(const std::string& n) const { for(size_t i=0;i<anims.size();i++) if(anims[i].name==n) return (int)i; return -1; }
   void sample(int anim,float t,std::vector<TRS>& out) const;

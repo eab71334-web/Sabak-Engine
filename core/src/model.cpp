@@ -491,3 +491,17 @@ void Model::applyMorphs(Renderer& r) const{if(morphNames.empty())return;if(morph
   for(const ModelPrim& p:prims){if(p.md.empty()||p.mesh<0)continue;std::vector<SkinVertex> v=p.cv;for(size_t k=0;k<p.md.size()&&k<morphW.size();k++){float w=morphW[k];if(std::fabs(w)<1e-4f||p.md[k].empty())continue;for(size_t i=0;i<v.size();i++)for(int c=0;c<3;c++)v[i].p[c]+=w*p.md[k][i*3+c];}
     r.updateSkin(p.mesh,v);}}
 }
+
+namespace sk {
+// face landmarks (rest pose, model space) used by the expression-wrinkle shader
+bool Model::faceLandmarks() const{
+  if(flState)return flState>0;flState=-1;int hd=-1,eye=-1,brow=-1,nose=-1,lip=-1,cor=-1;
+  for(size_t i=0;i<nodeName.size();i++){const std::string& n=nodeName[i];if(n=="head")hd=(int)i;else if(n=="eye.L")eye=(int)i;else if(n=="brow_mid.L")brow=(int)i;else if(n=="nose_tip")nose=(int)i;else if(n=="lip_up")lip=(int)i;else if(n=="lip_corner.L")cor=(int)i;}
+  if(hd<0||eye<0||brow<0||nose<0||lip<0||cor<0)return false;
+  std::vector<Mat4> w;std::vector<std::array<float,4>> wq;worldPose(*this,rest,w,wq);
+  Mat4 inv;{const float* a=w[hd].m;float A[3][3]={{a[0],a[4],a[8]},{a[1],a[5],a[9]},{a[2],a[6],a[10]}};float det=A[0][0]*(A[1][1]*A[2][2]-A[1][2]*A[2][1])-A[0][1]*(A[1][0]*A[2][2]-A[1][2]*A[2][0])+A[0][2]*(A[1][0]*A[2][1]-A[1][1]*A[2][0]);if(std::fabs(det)<1e-9f)return false;float id=1.f/det;float R[3][3];
+    R[0][0]=(A[1][1]*A[2][2]-A[1][2]*A[2][1])*id;R[0][1]=(A[0][2]*A[2][1]-A[0][1]*A[2][2])*id;R[0][2]=(A[0][1]*A[1][2]-A[0][2]*A[1][1])*id;R[1][0]=(A[1][2]*A[2][0]-A[1][0]*A[2][2])*id;R[1][1]=(A[0][0]*A[2][2]-A[0][2]*A[2][0])*id;R[1][2]=(A[0][2]*A[1][0]-A[0][0]*A[1][2])*id;R[2][0]=(A[1][0]*A[2][1]-A[1][1]*A[2][0])*id;R[2][1]=(A[0][1]*A[2][0]-A[0][0]*A[2][1])*id;R[2][2]=(A[0][0]*A[1][1]-A[0][1]*A[1][0])*id;
+    float t[3]={a[12],a[13],a[14]};for(int i=0;i<16;i++)inv.m[i]=(i%5==0)?1.f:0.f;for(int r=0;r<3;r++)for(int c=0;c<3;c++)inv.m[c*4+r]=R[r][c];for(int r=0;r<3;r++)inv.m[12+r]=-(R[r][0]*t[0]+R[r][1]*t[1]+R[r][2]*t[2]);}
+  flInvRest=inv;auto P=[&](int n){return Vec3{w[n].m[12],w[n].m[13],w[n].m[14]};};
+  flm[0]=std::fabs(P(eye).x);flm[1]=P(eye).y;flm[2]=P(brow).y;flm[3]=P(nose).y;flm[4]=P(lip).y;flm[5]=std::fabs(P(cor).x);flm[6]=P(cor).y;flm[7]=P(nose).z;flHead=hd;flState=1;return true;}
+}

@@ -48,7 +48,7 @@ precision highp float; precision highp sampler2DShadow;
 in vec3 vW; in vec3 vN; in vec3 vC; in vec4 vL; in vec2 vUV; in vec3 vVC; out vec4 o;
 uniform vec3 uSun,uCam,uFog; uniform sampler2DShadow uShadow;
 #ifdef SKIN
-uniform sampler2D uTex; uniform vec4 uBase; uniform float uMask; uniform int uKind; uniform vec4 uSk;
+uniform sampler2D uTex; uniform vec4 uBase; uniform float uMask; uniform int uKind; uniform vec4 uSk; uniform vec4 uWR,uWR2,uWL0,uWL1; uniform mat4 uHM;
 float h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y); }
 #endif
@@ -77,7 +77,16 @@ void main(){ vec3 albedo=vC;
           albedo=mix(albedo,albedo*vec3(0.62,0.42,0.30),uSk.x*fk*(0.35+0.65*fz));
           float wz=smoothstep(0.1,0.6,sock); float wl=abs(sin((vUV.y*900.0+vn(vUV*80.0)*6.0)))*wz; float wr=smoothstep(0.82,1.0,1.0-wl*0.98);
           N=normalize(N+B*(wr-0.5)*uSk.y*0.55*wz*lod); albedo*=1.0-uSk.y*0.18*wz*(1.0-wr);
-          specK*=0.5+uSk.w*1.0; specP=mix(specP,specP*1.5,uSk.w); } }
+          specK*=0.5+uSk.w*1.0; specP=mix(specP,specP*1.5,uSk.w); }
+        // expression wrinkles: masks live in the un-animated head frame so folds follow the face; strengths come from the active expression morphs
+        if(uWR2.w>0.5&&lod>0.05){ vec3 q=(uHM*vec4(vW,1.0)).xyz; float ax=abs(q.x); float fr=smoothstep(uWL1.w-0.10,uWL1.w-0.035,q.z); float nz=vn(q.xy*55.0); vec2 g=vec2(0.0); float occ=0.0;
+          float fz=smoothstep(uWL0.z+0.010,uWL0.z+0.028,q.y)*(1.0-smoothstep(uWL0.z+0.065,uWL0.z+0.09,q.y))*(1.0-smoothstep(0.045,0.08,ax)); float ph=q.y*340.0+nz*2.6+ax*14.0; g.y+=uWR.x*fz*cos(ph)*0.65; occ+=uWR.x*fz*(0.5-0.5*cos(ph));
+          float gz=(1.0-smoothstep(0.010,0.026,ax))*smoothstep(uWL0.z-0.018,uWL0.z+0.004,q.y)*(1.0-smoothstep(uWL0.z+0.014,uWL0.z+0.03,q.y)); ph=q.x*560.0+nz*2.0; g.x+=uWR.w*gz*cos(ph)*0.4; occ+=uWR.w*gz*(0.5-0.5*cos(ph));
+          vec2 dd=vec2(ax-(uWL0.x+0.034),q.y-uWL0.y); float rr=length(dd); float cz=smoothstep(0.008,0.016,rr)*(1.0-smoothstep(0.05,0.075,rr))*step(-0.004,dd.x); ph=atan(dd.y,dd.x)*10.0+nz*1.4; vec2 tg=vec2(-dd.y,dd.x)/max(rr,0.01); g+=uWR.y*cz*cos(ph)*0.55*tg*vec2(sign(q.x+1e-5),1.0); occ+=uWR.y*cz*(0.5-0.5*cos(ph));
+          vec2 A=vec2(0.022,uWL0.w-0.002), Bp=vec2(uWL1.y+0.012,uWL1.x+0.004); vec2 pa=vec2(ax,q.y)-A, ba=Bp-A; float hh=clamp(dot(pa,ba)/dot(ba,ba),0.0,1.0); vec2 dv=pa-ba*hh; float dl=length(dv); float fold=exp(-dl*dl/(0.0065*0.0065))*smoothstep(0.0,0.1,hh)*(1.0-smoothstep(0.85,1.0,hh)); g+=uWR.z*fold*normalize(dv+vec2(1e-5))*vec2(sign(q.x+1e-5),1.0)*1.3; occ+=uWR.z*fold*1.6;
+          float bz=smoothstep(uWL0.w+0.012,uWL0.w+0.022,q.y)*(1.0-smoothstep(uWL0.w+0.045,uWL0.w+0.06,q.y))*(1.0-smoothstep(0.012,0.026,ax)); ph=q.y*620.0+nz*2.0; g.y+=uWR2.x*bz*cos(ph)*0.6; occ+=uWR2.x*bz*(0.5-0.5*cos(ph));
+          g*=fr*lod; occ*=fr*lod; N=normalize(N+T*g.x+B*g.y); albedo*=1.0-0.16*clamp(occ,0.0,1.0); }
+      }
       }
     else if(uKind==2){ float wv=sin(vUV.x*2800.0)*sin(vUV.y*2800.0)*0.5+0.5; float f1=vn(vUV*38.0)*vn(vUV*21.0+7.0); float f2=vn(vUV*38.0+0.7)*vn(vUV*21.0+3.0); N=normalize(N+(T*(f1-0.25)+B*(f2-0.25))*0.9);
       albedo*=0.86+0.14*mix(1.0,wv,lod); albedo*=0.78+0.40*vn(vUV*38.0); specK=0.04; specP=12.0; sheen=0.55; }
@@ -271,9 +280,9 @@ void Renderer::render(const std::vector<DrawItem>& items,const std::vector<SkinD
   if(!skin.empty()){glUseProgram(skinProg_);glUniformMatrix4fv(glGetUniformLocation(skinProg_,"uVP"),1,GL_FALSE,vp.m);glUniformMatrix4fv(glGetUniformLocation(skinProg_,"uLightVP"),1,GL_FALSE,lightVP_.m);
     glUniform3f(glGetUniformLocation(skinProg_,"uFog"),studio_?0.035f:0.74f,studio_?0.040f:0.78f,studio_?0.050f:0.84f);glUniform3f(glGetUniformLocation(skinProg_,"uSun"),sunDir_.x,sunDir_.y,sunDir_.z);glUniform3f(glGetUniformLocation(skinProg_,"uCam"),camPos_.x,camPos_.y,camPos_.z);
     glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,shTex_);glUniform1i(glGetUniformLocation(skinProg_,"uShadow"),0);glUniform1i(glGetUniformLocation(skinProg_,"uTex"),1);
-    int kM=glGetUniformLocation(skinProg_,"uModel"),kJ=glGetUniformLocation(skinProg_,"uJ"),kT=glGetUniformLocation(skinProg_,"uTint"),kB=glGetUniformLocation(skinProg_,"uBase"),kMk=glGetUniformLocation(skinProg_,"uMask"),kK=glGetUniformLocation(skinProg_,"uKind"),kSw=glGetUniformLocation(skinProg_,"uSway"),kHC=glGetUniformLocation(skinProg_,"uHC"),kHT=glGetUniformLocation(skinProg_,"uHT"),kSk=glGetUniformLocation(skinProg_,"uSk"),kCl=glGetUniformLocation(skinProg_,"uCl"),kCS=glGetUniformLocation(skinProg_,"uCS");
+    int kM=glGetUniformLocation(skinProg_,"uModel"),kJ=glGetUniformLocation(skinProg_,"uJ"),kT=glGetUniformLocation(skinProg_,"uTint"),kB=glGetUniformLocation(skinProg_,"uBase"),kMk=glGetUniformLocation(skinProg_,"uMask"),kK=glGetUniformLocation(skinProg_,"uKind"),kSw=glGetUniformLocation(skinProg_,"uSway"),kHC=glGetUniformLocation(skinProg_,"uHC"),kHT=glGetUniformLocation(skinProg_,"uHT"),kSk=glGetUniformLocation(skinProg_,"uSk"),kWR=glGetUniformLocation(skinProg_,"uWR"),kWR2=glGetUniformLocation(skinProg_,"uWR2"),kWL0=glGetUniformLocation(skinProg_,"uWL0"),kWL1=glGetUniformLocation(skinProg_,"uWL1"),kHM=glGetUniformLocation(skinProg_,"uHM"),kCl=glGetUniformLocation(skinProg_,"uCl"),kCS=glGetUniformLocation(skinProg_,"uCS");
     for(int pass=0;pass<2;pass++){if(pass==1){glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);}
-    for(auto&s:skin){if((s.kind==6||s.kind==13)!=(pass==1))continue;auto&g=skinMeshes_[s.mesh];glBindVertexArray(g.vao);glUniformMatrix4fv(kM,1,GL_FALSE,s.model.m);glUniformMatrix4fv(kJ,s.nj,GL_FALSE,s.joints);glUniform3f(kT,s.tint.x,s.tint.y,s.tint.z);glUniform4fv(kB,1,s.col);bool a2c=s.mask&&curMsOn_&&s.kind>=16;glUniform1f(kMk,s.mask?(a2c?2.f:1.f):0.f);glUniform1i(kK,s.kind);glUniform4fv(kSk,1,s.skp);glUniform4f(kSw,s.sway[0],s.sway[1],s.sway[2],s.kind==16?1.f:0.f);glUniform4fv(kHC,6,&s.hc[0][0]);glUniform1f(kHT,s.hairT);glUniform4fv(kCl,1,s.cl);glUniform4fv(kCS,3,&s.cs[0][0]);
+    for(auto&s:skin){if((s.kind==6||s.kind==13)!=(pass==1))continue;auto&g=skinMeshes_[s.mesh];glBindVertexArray(g.vao);glUniformMatrix4fv(kM,1,GL_FALSE,s.model.m);glUniformMatrix4fv(kJ,s.nj,GL_FALSE,s.joints);glUniform3f(kT,s.tint.x,s.tint.y,s.tint.z);glUniform4fv(kB,1,s.col);bool a2c=s.mask&&curMsOn_&&s.kind>=16;glUniform1f(kMk,s.mask?(a2c?2.f:1.f):0.f);glUniform1i(kK,s.kind);glUniform4fv(kSk,1,s.skp);glUniform4fv(kWR,1,s.wr);glUniform4fv(kWR2,1,s.wr2);glUniform4fv(kWL0,1,s.wl0);glUniform4fv(kWL1,1,s.wl1);glUniformMatrix4fv(kHM,1,GL_FALSE,s.hm);glUniform4f(kSw,s.sway[0],s.sway[1],s.sway[2],s.kind==16?1.f:0.f);glUniform4fv(kHC,6,&s.hc[0][0]);glUniform1f(kHT,s.hairT);glUniform4fv(kCl,1,s.cl);glUniform4fv(kCS,3,&s.cs[0][0]);
       glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,s.tex);if(a2c)glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);{int cnt=g.count;if(s.frac<1.f)cnt=((int)(g.count*s.frac)/6)*6;if(cnt>0)glDrawElements(GL_TRIANGLES,cnt,GL_UNSIGNED_INT,0);}if(a2c)glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);stats.draws++;stats.tris+=g.count/3;}
     }glDisable(GL_BLEND);glDepthMask(GL_TRUE);
     glActiveTexture(GL_TEXTURE0);}

@@ -559,13 +559,14 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
   if(haveMouth){
     auto addExtra=[&](Mb& m,Vec3 col,int kind,std::vector<std::pair<int,Vec3>> mv){if(m.idx.empty())return;ModelMat mm;mm.tex=wt;mm.kind=kind;mm.col[0]=col.x;mm.col[1]=col.y;mm.col[2]=col.z;mm.col[3]=1;int mi=(int)out.mats.size();out.mats.push_back(mm);
       ModelPrim mp;mp.mesh=r.uploadSkin(m.v,m.idx);mp.mat=mi;mp.cv=m.v;mp.ci=m.idx;mp.md.assign(mixes.size(),std::vector<float>());
-      for(auto& q:mv){std::vector<float>& a=mp.md[q.first];a.assign(m.v.size()*3,0.f);for(size_t i=0;i<m.v.size();i++){a[i*3]=q.second.x;a[i*3+1]=q.second.y;a[i*3+2]=q.second.z;}}
+      for(auto& q:mv){if(q.first<0)continue;std::vector<float>& a=mp.md[q.first];a.assign(m.v.size()*3,0.f);for(size_t i=0;i<m.v.size();i++){a[i*3]=q.second.x;a[i*3+1]=q.second.y;a[i*3+2]=q.second.z;}}
       out.prims.push_back(std::move(mp));};
     Vec3 none{0,0,0};(void)none;
-    addExtra(cavity,{0.09f,0.02f,0.03f},9,{{6,jawD*0.35f}});
+    int jo=-1;for(size_t k=0;k<fm.size();k++)if(std::string(fm[k].name)=="jawOpen")jo=(int)(fmBase+k);   // ARKit jaw morph (lip-sync / expressions) must move the mouth interior too
+    addExtra(cavity,{0.09f,0.02f,0.03f},9,{{6,jawD*0.35f},{jo,jawD*0.35f}});
     addExtra(teethU,{0.90f,0.87f,0.78f},9,{});
-    addExtra(teethL,{0.88f,0.85f,0.76f},9,{{6,jawD}});
-    addExtra(tongue,{0.62f,0.24f,0.25f},1,{{6,jawD*0.7f},{12,Vec3{0.f,0.0075f,0.006f}}});
+    addExtra(teethL,{0.88f,0.85f,0.76f},9,{{6,jawD},{jo,jawD}});
+    addExtra(tongue,{0.62f,0.24f,0.25f},1,{{6,jawD*0.7f},{jo,jawD*0.7f},{12,Vec3{0.f,0.0075f,0.006f}}});
   }
   {auto addCards=[&](Mb& m,std::vector<float>& tip,Vec3 col,float swayK,unsigned tx=0,int kd=16,Vec3 c2=Vec3{0,0,0},float c2w=-1.f){if(m.idx.empty())return;ModelMat mm;mm.tex=tx?tx:hairTex;mm.kind=kd;mm.mask=true;mm.col[0]=std::min(1.f,col.x);mm.col[1]=std::min(1.f,col.y);mm.col[2]=std::min(1.f,col.z);mm.col[3]=1;mm.c2[0]=c2.x;mm.c2[1]=c2.y;mm.c2[2]=c2.z;mm.c2[3]=c2w;int mi=(int)out.mats.size();out.mats.push_back(mm);
       ModelPrim mp;mp.mesh=r.uploadSkin(m.v,m.idx);mp.mat=mi;mp.cv=m.v;mp.ci=m.idx;mp.md.assign(mixes.size(),std::vector<float>());
