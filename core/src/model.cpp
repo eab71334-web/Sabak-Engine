@@ -37,7 +37,7 @@ void ModelInst::updateCore(float dt,float speed){lastDt=dt;needStep=true;if(!m||
 void ModelInst::evaluate(){if(!m)return;if(a>=(int)m->anims.size()){a=-1;cur.clear();loco=false;}if(prev>=(int)m->anims.size())prev=-1;const Model& M=*m;std::vector<TRS> p;if(treeI>=0)M.sampleTree(treeI,param,treePh,p);else if(loco)M.sampleLoco(param,phase,p);else M.sample(a,t,p);
   if(blend<1&&prev>=0){std::vector<TRS> q;if(prevLoco)M.sampleLoco(param,pt,q);else M.sample(prev,pt,q);for(size_t i=0;i<p.size();i++){float k=blend;TRS& o=p[i];const TRS& s=q[i];
       o.t=s.t+(o.t-s.t)*k;o.s=s.s+(o.s-s.s)*k;float r[4];nlerp(s.r,o.r,k,r);for(int j=0;j<4;j++)o.r[j]=r[j];}}
-  postBase(p);post(p);size_t n=p.size();std::vector<Mat4> w(n);std::vector<char> done(n,0);
+  postBase(p);post(p);ikApply(p);size_t n=p.size();std::vector<Mat4> w(n);std::vector<char> done(n,0);
   std::function<void(int)> go=[&](int i){if(done[i])return;int pa=M.parent[i];Mat4 l=toM(p[i]);if(pa>=0){go(pa);w[i]=w[pa]*l;}else w[i]=l;done[i]=1;};
   for(size_t i=0;i<n;i++)go((int)i);world=w;
   joints.resize(M.joints.size()*16);for(size_t j=0;j<M.joints.size();j++){Mat4 jm=w[M.joints[j]]*M.ibm[j];std::memcpy(&joints[j*16],jm.m,64);}}
@@ -172,6 +172,93 @@ void ik2(const Model& m,std::vector<TRS>& p,int end,Vec3 T){int b=m.parent[end];
   Vec3 B2=A+dir*along+perp*hh;
   auto applyRot=[&](int bone,const float* qw){int pa=m.parent[bone];float pq[4]={0,0,0,1};if(pa>=0)for(int i=0;i<4;i++)pq[i]=wq[pa][i];float nw[4],ip[4]={-pq[0],-pq[1],-pq[2],pq[3]},loc[4];qmul(qw,wq[bone].data(),nw);qmul(ip,nw,loc);qnorm(loc);for(int i=0;i<4;i++)p[bone].r[i]=loc[i];};
   float q1[4];qarc(B-A,B2-A,q1);applyRot(a,q1);worldPose(m,p,w,wq);Vec3 C1=posOf(w[end]),B1=posOf(w[b]);float q2[4];qarc(C1-B1,Tc-B1,q2);applyRot(b,q2);}
+// ---- IK layer: foot placement on uneven ground / stairs, arm reach, object grip with finger shaping, relaxed hands
+struct IKState{
+  bool feetOn=false;std::function<bool(float,float,float&,Vec3&)> ground;float feetW=1;
+  float pel=0,ty[2]={0,0},nrm[2][3]={{0,1,0},{0,1,0}};bool init=false;
+  Vec3 hT[2];float hW[2]={0,0};
+  bool grab[2]={false,false};Vec3 gC[2];float gR[2]={0.04f,0.04f};float gW[2]={0,0};
+  float curl[2][5]={{0,0,0,0,0},{0,0,0,0,0}};float manual[2]={-1,-1};bool relax=true;
+  int hand[2]={-1,-1},fing[2][5][3];float axisL[2][5][3][3];Vec3 tipOff[2][5];bool fok=false;int ft[2]={-1,-1},clav[2]={-1,-1};
+  std::vector<float> restY;float palmL[2][3]={{0,-1,0},{0,-1,0}};
+};
+static void axq(Vec3 a,float ang,float* q){float h=ang*0.5f,s=std::sin(h);q[0]=a.x*s;q[1]=a.y*s;q[2]=a.z*s;q[3]=std::cos(h);}
+static void ikSetup(const Model& M,IKState& S){
+  S.init=true;size_t n=M.nodeName.size();std::vector<Mat4> w;std::vector<std::array<float,4>> wq;worldPose(M,M.rest,w,wq);
+  for(size_t i=0;i<n;i++){std::string r=M.boneRole((int)i);if(r=="footL")S.ft[0]=(int)i;else if(r=="footR")S.ft[1]=(int)i;else if(r=="handL")S.hand[0]=(int)i;else if(r=="handR")S.hand[1]=(int)i;else if(r=="clavL")S.clav[0]=(int)i;else if(r=="clavR")S.clav[1]=(int)i;}
+  for(int sd=0;sd<2;sd++)if(S.ft[sd]>=0)S.restY.push_back(w[S.ft[sd]].m[13]);else S.restY.push_back(0);
+  for(int sd=0;sd<2;sd++)if(S.hand[sd]>=0){const auto& q=wq[S.hand[sd]];float iq[4]={-q[0],-q[1],-q[2],q[3]},v[4]={0,-1,0,0},t1[4],t2[4],qq[4]={q[0],q[1],q[2],q[3]};qmul(iq,v,t1);qmul(t1,qq,t2);S.palmL[sd][0]=t2[0];S.palmL[sd][1]=t2[1];S.palmL[sd][2]=t2[2];}
+  S.fok=true;
+  for(int sd=0;sd<2&&S.fok;sd++)for(int f=0;f<5;f++)for(int j=0;j<3;j++){char b[40];std::snprintf(b,sizeof b,"finger%d-%d.%c",f+1,j+1,sd?'R':'L');int id=-1;for(size_t i=0;i<n;i++)if(M.nodeName[i]==b){id=(int)i;break;}S.fing[sd][f][j]=id;if(id<0)S.fok=false;}
+  if(!S.fok)return;
+  auto L=[](Vec3 v){return std::sqrt(v.x*v.x+v.y*v.y+v.z*v.z);};
+  for(int sd=0;sd<2;sd++){Vec3 hp=posOf(w[S.hand[sd]]),mid=posOf(w[S.fing[sd][2][0]]);
+    for(int f=0;f<5;f++)for(int j=0;j<3;j++){int id=S.fing[sd][f][j];Vec3 a=posOf(w[id]);Vec3 d;
+      if(j<2)d=posOf(w[S.fing[sd][f][j+1]])-a;else{d=a-posOf(w[S.fing[sd][f][1]]);}
+      float l=L(d);if(l<1e-6f)d=Vec3{1,0,0};else d=d*(1/l);
+      Vec3 dn{0,-1,0};Vec3 nrm=dn;
+      if(f==0){Vec3 ac=mid-a;float dp=ac.x*d.x+ac.y*d.y+ac.z*d.z;ac=ac-d*dp;float al=L(ac);if(al>1e-6f)ac=ac*(1/al);nrm=dn*0.6f+ac*0.6f;float nl=L(nrm);nrm=nrm*(1/nl);}
+      Vec3 ax{d.y*nrm.z-d.z*nrm.y,d.z*nrm.x-d.x*nrm.z,d.x*nrm.y-d.y*nrm.x};float al=L(ax);if(al<1e-6f)ax=Vec3{0,0,1};else ax=ax*(1/al);
+      const auto& q=wq[id];float iq[4]={-q[0],-q[1],-q[2],q[3]};float v[4]={ax.x,ax.y,ax.z,0},t1[4],t2[4];qmul(iq,v,t1);float qq[4]={q[0],q[1],q[2],q[3]};qmul(t1,qq,t2);
+      S.axisL[sd][f][j][0]=t2[0];S.axisL[sd][f][j][1]=t2[1];S.axisL[sd][f][j][2]=t2[2];}
+    (void)hp;}
+}
+static const float kCurlMax[5][3]={{0.55f,0.75f,0.7f},{1.15f,1.45f,1.1f},{1.2f,1.5f,1.15f},{1.2f,1.5f,1.1f},{1.15f,1.4f,1.05f}};
+static const float kRelax[5]={0.10f,0.20f,0.26f,0.32f,0.38f};
+static void curlFinger(const Model& M,IKState& S,std::vector<TRS>& p,int sd,int f,float c){for(int j=0;j<3;j++){int id=S.fing[sd][f][j];float q[4],o[4];Vec3 ax{S.axisL[sd][f][j][0],S.axisL[sd][f][j][1],S.axisL[sd][f][j][2]};axq(ax,kCurlMax[f][j]*c,q);qmul(p[id].r,q,o);qnorm(o);for(int k=0;k<4;k++)p[id].r[k]=o[k];}(void)M;}
+void ModelInst::ikFeet(std::function<bool(float,float,float&,Vec3&)> g,float w){if(!ik)ik=std::make_shared<IKState>();ik->ground=g;ik->feetOn=(bool)g&&w>0;ik->feetW=w;}
+void ModelInst::ikHand(int side,Vec3 target,float w){if(!ik)ik=std::make_shared<IKState>();side&=1;ik->hT[side]=target;ik->hW[side]=w;}
+void ModelInst::ikGrab(int side,Vec3 center,float radius,float w){if(!ik)ik=std::make_shared<IKState>();side&=1;ik->grab[side]=w>0;ik->gC[side]=center;ik->gR[side]=radius;ik->gW[side]=w;ik->hT[side]=center;ik->hW[side]=w;}
+void ModelInst::ikRelease(int side){if(!ik)return;side&=1;ik->grab[side]=false;ik->gW[side]=0;ik->hW[side]=0;ik->manual[side]=-1;}
+void ModelInst::ikHandPose(int side,float curl){if(!ik)ik=std::make_shared<IKState>();ik->manual[side&1]=curl;}
+void ModelInst::ikApply(std::vector<TRS>& p){
+  if(!m||p.empty()||rag)return;const Model& M=*m;
+  if(!ik){ik=std::make_shared<IKState>();}IKState& S=*ik;if(!S.init)ikSetup(M,S);
+  float dt=std::min(0.05f,std::max(0.f,lastDt));
+  auto L=[](Vec3 v){return std::sqrt(v.x*v.x+v.y*v.y+v.z*v.z);};
+  std::vector<Mat4> w;std::vector<std::array<float,4>> wq;
+  // ---- feet
+  if(S.feetOn&&S.ft[0]>=0&&S.ft[1]>=0){worldPose(M,p,w,wq);float d[2],tg[2];Vec3 nn[2];float plant[2];
+    for(int k=0;k<2;k++){int f=S.ft[k];Vec3 P=posOf(w[f]);float h=std::max(0.f,P.y-S.restY[k]);float gy=0;Vec3 n{0,1,0};if(!S.ground(P.x,P.z,gy,n)){gy=0;n=Vec3{0,1,0};}
+      float x=std::min(1.f,std::max(0.f,(h-0.04f)/0.20f));float fade=1.f-x*x*(3-2*x);plant[k]=fade;float want=std::max(P.y,S.restY[k]-0.01f)+gy*fade;
+      if(!S.init||S.ty[k]==0)S.ty[k]=want;float a=1.f-std::exp(-dt*26.f);S.ty[k]+=(want-S.ty[k])*a;if(dt<=0)S.ty[k]=want;tg[k]=S.ty[k];d[k]=tg[k]-P.y;nn[k]=n;}
+    float s=std::min(d[0],d[1]);if(s>0)s*=0.6f;float a=1.f-std::exp(-dt*12.f);S.pel+=(s*S.feetW-S.pel)*a;
+    int hp=M.roleNodeIdx("hips");if(hp>=0&&hp<(int)p.size())p[hp].t.y+=S.pel;
+    worldPose(M,p,w,wq);
+    for(int k=0;k<2;k++){int f=S.ft[k];Vec3 P=posOf(w[f]);Vec3 T{P.x,tg[k],P.z};float dy=T.y-P.y;if(S.feetW<1)T.y=P.y+dy*S.feetW;
+      if(std::fabs(dy)>0.002f){std::vector<TRS> q=p;ik2(M,q,f,T);int lo=M.parent[f],up=lo>=0?M.parent[lo]:-1;if(lo>=0&&up>=0){for(int j=0;j<4;j++){p[lo].r[j]=q[lo].r[j];p[up].r[j]=q[up].r[j];}}worldPose(M,p,w,wq);}
+      // align the sole to the slope
+      float a2=1.f-std::exp(-dt*10.f);for(int j=0;j<3;j++){float v=j==0?nn[k].x:j==1?nn[k].y:nn[k].z;S.nrm[k][j]+=(v-S.nrm[k][j])*a2;}
+      Vec3 nv{S.nrm[k][0],S.nrm[k][1],S.nrm[k][2]};float lq[4];qarc(Vec3{0,1,0},nv,lq);float id[4]={0,0,0,1},part[4];float wgt=plant[k]*S.feetW;for(int j=0;j<4;j++)part[j]=id[j]+(lq[j]-id[j])*wgt;qnorm(part);
+      int pa=M.parent[f];float pq[4]={0,0,0,1};if(pa>=0)for(int j=0;j<4;j++)pq[j]=wq[pa][j];float nw[4],ip[4]={-pq[0],-pq[1],-pq[2],pq[3]},loc[4];qmul(part,wq[f].data(),nw);qmul(ip,nw,loc);qnorm(loc);for(int j=0;j<4;j++)p[f].r[j]=loc[j];
+      wq.clear();worldPose(M,p,w,wq);}}
+  else if(S.feetOn==false&&std::fabs(S.pel)>1e-4f){S.pel*=std::exp(-dt*12.f);}
+  // ---- relaxed hands + grips
+  for(int sd=0;sd<2;sd++){
+    // arm reach
+    if(S.hW[sd]>0.001f&&S.hand[sd]>=0){int hd=S.hand[sd];worldPose(M,p,w,wq);
+      int lo=M.parent[hd],up=lo>=0?M.parent[lo]:-1;if(lo>=0&&up>=0){Vec3 A=posOf(w[up]),Cc=posOf(w[hd]);float reach=L(posOf(w[lo])-A)+L(Cc-posOf(w[lo]));Vec3 T=S.hT[sd];
+        if(S.grab[sd]&&S.fok){const auto& hq=wq[hd];float pv[4]={S.palmL[sd][0],S.palmL[sd][1],S.palmL[sd][2],0},t1[4],t2[4],ihq[4]={-hq[0],-hq[1],-hq[2],hq[3]};qmul(hq.data(),pv,t1);qmul(t1,ihq,t2);Vec3 pn{t2[0],t2[1],t2[2]};Vec3 kn=posOf(w[S.fing[sd][2][0]])-Cc;T=S.gC[sd]-pn*S.gR[sd]-kn*0.55f;}
+        int cv=S.clav[sd];if(cv>=0&&L(T-A)>reach*0.96f){float q[4];Vec3 cp=posOf(w[cv]);qarc(A-cp+(Cc-A)*0.5f,T-cp,q);float id[4]={0,0,0,1},pq2[4];float k=0.45f*std::min(1.f,S.hW[sd]);for(int j=0;j<4;j++)pq2[j]=id[j]+(q[j]-id[j])*k;qnorm(pq2);int pa=M.parent[cv];float pq[4]={0,0,0,1};if(pa>=0)for(int j=0;j<4;j++)pq[j]=wq[pa][j];float nw[4],ip[4]={-pq[0],-pq[1],-pq[2],pq[3]},loc[4];qmul(pq2,wq[cv].data(),nw);qmul(ip,nw,loc);qnorm(loc);for(int j=0;j<4;j++)p[cv].r[j]=loc[j];worldPose(M,p,w,wq);}
+        std::vector<TRS> q=p;ik2(M,q,hd,T);float k=std::min(1.f,S.hW[sd]);k=k*k*(3-2*k);
+        for(int bn:{up,lo}){float r[4];for(int j=0;j<4;j++)r[j]=p[bn].r[j]+(q[bn].r[j]-p[bn].r[j]*0)*0;float dot=0;for(int j=0;j<4;j++)dot+=p[bn].r[j]*q[bn].r[j];float sg=dot<0?-1.f:1.f;for(int j=0;j<4;j++)r[j]=p[bn].r[j]*(1-k)+q[bn].r[j]*sg*k;qnorm(r);for(int j=0;j<4;j++)p[bn].r[j]=r[j];}}}
+    if(!S.fok)continue;
+    // finger goals
+    float goal[5];for(int f=0;f<5;f++)goal[f]=S.relax?kRelax[f]:0.f;
+    if(S.manual[sd]>=0)for(int f=0;f<5;f++)goal[f]=S.manual[sd]*(f==0?0.8f:1.f);
+    if(S.grab[sd]&&S.gW[sd]>0.5f&&S.hand[sd]>=0){worldPose(M,p,w,wq);Vec3 C=S.gC[sd];float R=S.gR[sd];
+      for(int f=0;f<5;f++){float lo=0,hi=1;auto tipAt=[&](float c){std::vector<Mat4> ww(3);Mat4 cur=w[M.parent[S.fing[sd][f][0]]];Vec3 tip;for(int j=0;j<3;j++){int id=S.fing[sd][f][j];TRS t=p[id];float q[4],o[4];Vec3 ax{S.axisL[sd][f][j][0],S.axisL[sd][f][j][1],S.axisL[sd][f][j][2]};axq(ax,kCurlMax[f][j]*c,q);qmul(t.r,q,o);qnorm(o);for(int k=0;k<4;k++)t.r[k]=o[k];cur=cur*toM(t);}
+          Vec3 base=posOf(cur);int id3=S.fing[sd][f][2];Vec3 off=M.rest[id3].t*0.85f;base=Vec3{cur.m[0]*off.x+cur.m[4]*off.y+cur.m[8]*off.z+cur.m[12],cur.m[1]*off.x+cur.m[5]*off.y+cur.m[9]*off.z+cur.m[13],cur.m[2]*off.x+cur.m[6]*off.y+cur.m[10]*off.z+cur.m[14]};
+          // the tip sits one phalanx beyond the last joint: use the distal bone's rest offset direction
+          float ln=L(M.rest[id3].t);Vec3 axisv{cur.m[0],cur.m[1],cur.m[2]};(void)axisv;tip=base;(void)ln;(void)off;return tip;};
+        float d0=L(tipAt(0)-C);if(d0<=R){goal[f]=std::max(goal[f],0.f);continue;}
+        float d1=L(tipAt(1)-C);if(d1>R*1.0f+0.03f){goal[f]=std::max(goal[f],0.72f);continue;}
+        for(int it=0;it<7;it++){float mid=(lo+hi)*0.5f;if(L(tipAt(mid)-C)>R)lo=mid;else hi=mid;}
+        goal[f]=std::max(goal[f],std::min(1.f,hi*1.04f));}}
+    float a=1.f-std::exp(-dt*(S.grab[sd]?16.f:7.f));
+    for(int f=0;f<5;f++){if(dt<=0)S.curl[sd][f]=goal[f];else S.curl[sd][f]+=(goal[f]-S.curl[sd][f])*a;curlFinger(M,S,p,sd,f,S.curl[sd][f]);}
+  }
+}
 // ---- post-pose stage: gait boost, breathing, secondary motion, look-at, foot planting
 static void rotAdd(TRS& t,float rx,float ry,float rz){float q[4];qeuler({rx,ry,rz},q);float o[4];qmul(t.r,q,o);qnorm(o);for(int i=0;i<4;i++)t.r[i]=o[i];}
 static void amplifyRot(TRS& t,const TRS& rest,float k){float o[4];nlerp(rest.r,t.r,k,o);for(int i=0;i<4;i++)t.r[i]=o[i];}

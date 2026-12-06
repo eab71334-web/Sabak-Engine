@@ -45,6 +45,16 @@ void Scene::buildSolids(){solids.clear();for(auto& e:ents){if(e.prim==P_EMPTY||e
     SolidBox b;b.w=world(e.id);if(!invAffine(b.w,b.inv))continue;const float* m=b.w.m;
     b.sx=std::sqrt(m[0]*m[0]+m[1]*m[1]+m[2]*m[2]);b.sy=std::sqrt(m[4]*m[4]+m[5]*m[5]+m[6]*m[6]);b.sz=std::sqrt(m[8]*m[8]+m[9]*m[9]+m[10]*m[10]);
     float hy=0.5f*(std::fabs(m[1])+std::fabs(m[5])+std::fabs(m[9]));b.ymin=m[13]-hy;b.ymax=m[13]+hy;if(b.ymax-b.ymin<0.5f||b.sx<0.2f||b.sz<0.2f)continue;solids.push_back(b);}}
+void Scene::prepareGround() const{if(stepsN==ents.size()&&++stepsAge<20)return;stepsAge=0;stepsN=ents.size();steps.clear();hasTerrain=false;
+  for(auto& e:ents){if(e.prim==P_TERRAIN)hasTerrain=true;if(e.prim!=P_BOX||!e.script.empty())continue;const std::string& n=e.name;if(n.rfind("Path",0)==0||n.find("Grass")!=std::string::npos)continue;
+    SolidBox b;b.w=world(e.id);if(!invAffine(b.w,b.inv))continue;const float* m=b.w.m;b.sx=std::sqrt(m[0]*m[0]+m[1]*m[1]+m[2]*m[2]);b.sy=std::sqrt(m[4]*m[4]+m[5]*m[5]+m[6]*m[6]);b.sz=std::sqrt(m[8]*m[8]+m[9]*m[9]+m[10]*m[10]);b.ymin=m[13]-0.5f*b.sy;b.ymax=m[13]+0.5f*b.sy;
+    if(b.sx<0.15f||b.sz<0.15f)continue;steps.push_back(b);}}
+bool Scene::groundAt(float x,float z,float y0,float up,float& y,Vec3& n) const{bool got=false;y=-1e9f;n=Vec3{0,1,0};
+  if(hasTerrain){y=height(x,z);float e=0.25f;float hx=height(x+e,z)-height(x-e,z),hz=height(x,z+e)-height(x,z-e);Vec3 nn{-hx/(2*e),1,-hz/(2*e)};float l=std::sqrt(nn.x*nn.x+nn.y*nn.y+nn.z*nn.z);n=nn*(1/l);got=true;}
+  for(auto& b:steps){const float* iv=b.inv.m;if(std::fabs(iv[5])<1e-5f)continue;float yy=(0.5f-iv[1]*x-iv[9]*z-iv[13])/iv[5];       // world height where the point meets the box's top face
+    float lx=iv[0]*x+iv[4]*yy+iv[8]*z+iv[12],lz=iv[2]*x+iv[6]*yy+iv[10]*z+iv[14];if(std::fabs(lx)>0.5f||std::fabs(lz)>0.5f)continue;if(yy>y0+up||yy<y0-3.f)continue;
+    if(yy>y){y=yy;const float* w=b.w.m;Vec3 u{w[4],w[5],w[6]};float l=std::sqrt(u.x*u.x+u.y*u.y+u.z*u.z);n=u*(1/l);got=true;}}
+  return got;}
 void Scene::resolve(Vec3& p,float radius,float height) const{for(int it=0;it<2;it++)for(auto& b:solids){if(p.y>b.ymax-0.15f||p.y+height<b.ymin+0.2f)continue;const float* iv=b.inv.m;
     float lx=iv[0]*p.x+iv[4]*p.y+iv[8]*p.z+iv[12],lz=iv[2]*p.x+iv[6]*p.y+iv[10]*p.z+iv[14];float rx=radius/b.sx,rz=radius/b.sz;float ex=0.5f+rx,ez=0.5f+rz;if(std::fabs(lx)>=ex||std::fabs(lz)>=ez)continue;
     float px=(ex-std::fabs(lx))*b.sx,pz=(ez-std::fabs(lz))*b.sz;if(px<pz)lx=(lx<0?-ex:ex);else lz=(lz<0?-ez:ez);

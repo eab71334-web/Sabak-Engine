@@ -8,7 +8,7 @@ namespace sk {
 enum Prim { P_EMPTY=0,P_BOX,P_SPHERE,P_CYL,P_CONE,P_PLANE,P_TERRAIN,P_PYRAMID,P_MODEL,P_COUNT };
 extern const char* PRIM_NAME[P_COUNT];
 struct Block { int type=0; float a=1,b=1; std::string s; };   // no-compile behavior block (see behavior.cpp)
-struct Entity { int id=0,parent=-1; std::string name; int prim=P_BOX; Col color; Vec3 pos,rot,scale{1,1,1}; std::string script; std::string asset,anim="idle"; float animSpeed=1.f,animParam=0.f; std::string event,trigger; bool lookOn=false; bool rootMotion=false; std::string emotion; float emoK=1.f; float lookYaw=0,lookPitch=0; std::vector<Block> blocks; };
+struct Entity { bool footIK=true; int id=0,parent=-1; std::string name; int prim=P_BOX; Col color; Vec3 pos,rot,scale{1,1,1}; std::string script; std::string asset,anim="idle"; float animSpeed=1.f,animParam=0.f; std::string event,trigger; bool lookOn=false; bool rootMotion=false; std::string emotion; float emoK=1.f; float lookYaw=0,lookPitch=0; std::vector<Block> blocks; };
 class Scene {
 public:
   std::vector<Entity> ents; int nextId=1;
@@ -21,6 +21,9 @@ public:
   void buildTemplate(int t);                         // 0 empty world, 1 village, 2 open terrain
   float height(float x,float z) const; float noise(float x,float z) const;   // smooth 0..1 value noise, used for terrain tinting
   struct SolidBox{Mat4 w,inv;float sx,sy,sz,ymin,ymax;}; std::vector<SolidBox> solids; void buildSolids(); void resolve(Vec3& p,float radius,float height) const;   // simple wall/house/tree collision
+  // ground query for foot IK: terrain height plus the top faces of every box (stairs, ramps, curbs); y0 = foot height, up = how high a step may be
+  mutable std::vector<SolidBox> steps; mutable size_t stepsN=0; mutable int stepsAge=0; mutable bool hasTerrain=false; void prepareGround() const;
+  bool groundAt(float x,float z,float y0,float up,float& y,Vec3& n) const;
   std::vector<int> childrenOf(int id) const;
   int depthOf(int id) const;
 };
