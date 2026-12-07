@@ -1,0 +1,26 @@
+name: video2scene
+on:
+  workflow_dispatch:
+    inputs:
+      video: {description: "path of the video inside the repo (e.g. videos/clip.mp4)", required: true}
+      max_seconds: {description: "seconds to analyse", default: "20"}
+permissions:
+  contents: write
+jobs:
+  analyse:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - run: |
+          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install ultralytics opencv-python-headless lap
+      - run: |
+          mkdir -p scenes
+          name=$(basename "${{ inputs.video }}"); name="${name%.*}"
+          python tools/video2scene/video2scene.py "${{ inputs.video }}" "scenes/$name.sabakscene.json" --max-seconds ${{ inputs.max_seconds }}
+      - run: |
+          git config user.name "video2scene"; git config user.email "bot@users.noreply.github.com"
+          git add scenes; git commit -m "video2scene: tracking result" || exit 0
+          git pull --rebase; git push
