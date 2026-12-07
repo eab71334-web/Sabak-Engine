@@ -139,7 +139,7 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
     std::map<uint32_t,uint32_t> mp;for(size_t i=0;i+2<body.idx.size();i+=3){bool ok=true;for(int k=0;k<3;k++){const SkinVertex& s=body.v[body.idx[i+k]];if(!pred(s,nameOf(dom(s)))){ok=false;break;}}if(!ok)continue;
       for(int k=0;k<3;k++){uint32_t o=body.idx[i+k];auto it=mp.find(o);if(it==mp.end()){SkinVertex s=body.v[o];for(int c=0;c<3;c++)s.p[c]+=s.n[c]*off;mp[o]=(uint32_t)dst.v.size();dst.v.push_back(s);it=mp.find(o);}dst.idx.push_back(it->second);}}
     (void)col;(void)cat;};
-  Mb shirt,pants,shoes,hair,brow,eyeW,iris;
+  Mb shirt,pants,shoes,hair,brow,eyeW,iris,jacket,hat;
   auto starts=[](const std::string& n,const char* p){return n.rfind(p,0)==0;};
   auto sstep=[](float x){x=std::min(1.f,std::max(0.f,x));return x*x*(3-2*x);};
   // weighted patch: region weight w in (0,1] tapers to 0 at the borders so edges sit flush on the skin (no jagged cut line); offset function gives thickness
@@ -172,6 +172,26 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
     patchF([&](const SkinVertex& s,const std::string& n){if(!starts(n,"foot")&&!starts(n,"toe"))return -1.f;float lim=Hh*0.07f;if(s.p[1]>=lim)return -1.f;return std::max(0.001f,sstep((lim-s.p[1])/0.03f));},
       [&](const SkinVertex&,float w){return 0.0032f*(0.7f+0.3f*w);},shoes);}
   hideOn=false;{std::vector<uint32_t> ni;ni.reserve(body.idx.size());for(size_t t=0;t<hideT.size();t++)if(!hideT[t]){ni.push_back(body.idx[t*3]);ni.push_back(body.idx[t*3+1]);ni.push_back(body.idx[t*3+2]);}if(!ni.empty())body.idx=ni;}
+  // ---- layered clothing: jacket (over the shirt, long sleeves, collar) and cap (dome + brim), each its own mesh/material
+  if(cd.layers&1){float hemY=waistY-0.17f;
+    patchF([&](const SkinVertex& s,const std::string& n){bool torso=starts(n,"spine")||starts(n,"clavicle")||n=="root";bool arm=starts(n,"upperarm")||starts(n,"lowerarm");
+        if(!torso&&!arm&&n!="neck01")return -1.f;float w=sstep((s.p[1]-hemY)/0.05f);
+        if(n=="neck01"||s.p[1]>hNeck.y-0.005f)w=std::min(w,sstep((hNeck.y+0.05f-s.p[1])/0.03f));
+        if(arm||starts(n,"clavicle")){float ax=std::fabs(s.p[0]);w=std::min(w,sstep((armEndLong+0.01f-ax)/0.03f));}
+        return w;},
+      [&](const SkinVertex& s,float w){float f=0.0022f*std::sin(s.p[1]*70.f+s.p[0]*30.f)+0.0014f*std::sin(s.p[1]*33.f-s.p[0]*47.f+s.p[2]*18.f);
+        float collar=sstep((s.p[1]-(hNeck.y-0.045f))/0.03f)*0.012f;float loose=0.0105f+0.004f*sstep((hNeck.y-0.2f-s.p[1])/0.25f);return std::max(0.008f,(loose+f+collar)*(0.6f+0.4f*w));},jacket);}
+  if(cd.layers&2){
+    float topY=-1e9f,mxX=0,zf=-1e9f,zb=1e9f;for(const SkinVertex& s:body.v){if(nameOf(dom(s))!="head")continue;topY=std::max(topY,s.p[1]);if(s.p[1]>eyeY-0.02f&&s.p[1]<eyeY+0.06f){mxX=std::max(mxX,std::fabs(s.p[0]));zf=std::max(zf,s.p[2]);zb=std::min(zb,s.p[2]);}}
+    if(topY>-1e8f&&mxX>0.03f){float cz=(zf+zb)*0.5f,Rx=mxX+0.014f,Rz=(zf-zb)*0.5f+0.014f,y0=eyeY+0.050f,y1=topY+0.016f;const int NR=9,NS=28;
+      auto push=[&](float x,float y,float z,float nx,float ny,float nz,float u,float v){SkinVertex sv{};sv.p[0]=x;sv.p[1]=y;sv.p[2]=z;float l=std::sqrt(nx*nx+ny*ny+nz*nz)+1e-9f;sv.n[0]=nx/l;sv.n[1]=ny/l;sv.n[2]=nz/l;sv.uv[0]=u;sv.uv[1]=v;sv.j[0]=(unsigned char)jHead;sv.w[0]=1.f;sv.c[0]=sv.c[1]=sv.c[2]=255;sv.c[3]=255;hat.v.push_back(sv);return (uint32_t)(hat.v.size()-1);};
+      for(int k=0;k<=NR;k++){float ph=1.5707963f*k/NR;float rr=std::cos(ph),yy=y0+(y1-y0)*std::sin(ph*0.98f);
+        for(int i=0;i<=NS;i++){float a=6.2831853f*i/NS;float x=Rx*rr*std::sin(a),z=cz+Rz*rr*std::cos(a)*(std::cos(a)<0?0.96f:1.f);float fb=0.0016f*std::sin(a*14.f)*rr;push(x+fb,yy,z,x/Rx,std::sin(ph),(z-cz)/Rz,i/(float)NS,k/(float)NR);}}
+      for(int k=0;k<NR;k++)for(int i=0;i<NS;i++){uint32_t a=k*(NS+1)+i,b=a+1,c=a+NS+1,d2=c+1;hat.idx.insert(hat.idx.end(),{a,c,b,b,c,d2});
+        hat.idx.insert(hat.idx.end(),{a,b,c,b,d2,c});}   // both windings: robust against culling
+      uint32_t b0=(uint32_t)hat.v.size();for(int i=0;i<=NS;i++){float a=6.2831853f*i/NS;float fr=std::max(0.f,std::cos(a));float L=0.075f*fr*fr+0.004f;float x0=Rx*std::sin(a),z0=cz+Rz*std::cos(a);float x1=(Rx+L)*std::sin(a),z1=cz+(Rz+L)*std::cos(a);
+        push(x0,y0,z0,0,1,0,i/(float)NS,0);push(x1,y0-0.012f*fr,z1,0,1,0,i/(float)NS,1);}
+      for(int i=0;i<NS;i++){uint32_t a=b0+i*2,b=a+1,c=a+2,d2=a+3;hat.idx.insert(hat.idx.end(),{a,b,c,c,b,d2,a,c,b,c,d2,b});}}}
   // hair: tapered cap with a real hairline, side/back coverage, clumped strand ripples
   if(cd.hair>0){
     patchF([&](const SkinVertex& s,const std::string& n){bool hd2=n=="head"||n=="jaw"||(cd.hair==2&&n=="neck01");if(!hd2)return -1.f;
@@ -427,7 +447,7 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
     std::vector<int> freeS;for(int k=0;k<4;k++)if(k!=slot&&v.w[k]<=0.f)freeS.push_back(k);size_t u=0;
     for(auto& f:fr){if(f.second<0.01f)continue;if(u>=freeS.size())break;int k=freeS[u++];v.j[k]=(unsigned char)f.first;v.w[k]=w*f.second;given+=f.second;}
     if(given>0.f)v.w[slot]=w*std::max(0.f,1.f-given);};
-  std::vector<Mb*> skinMbs={&body,&shirt,&pants,&shoes};
+  std::vector<Mb*> skinMbs={&body,&shirt,&pants,&shoes,&jacket};
   struct Con{int bone;float c,hw;};
   auto distribute=[&](int parentJ,Vec3 A,Vec3 B,std::vector<Con> cons,float pc,float phw){Vec3 ax=dl3(B,A);float al=ln3(ax);if(al<1e-6f)return;ax=ax*(1/al);
     for(Mb* mb:skinMbs)for(auto& v:mb->v){float tt=dot3(Vec3{v.p[0]-A.x,v.p[1]-A.y,v.p[2]-A.z},ax)/al;if(tt<-0.15f||tt>1.15f)continue;float pw=std::max(0.f,1.f-std::fabs(tt-pc)/phw),sum=pw;std::vector<float> fw;for(auto& c:cons){float q=std::max(0.f,1.f-std::fabs(tt-c.c)/c.hw);fw.push_back(q);sum+=q;}
@@ -490,8 +510,8 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
        rd=std::max(rd,0.22f*std::max(bl(Vec3{eL.x*0.8f+cxm*0.2f,eL.y-0.035f*Hh,eL.z},v,0.04f*Hh,0.03f*Hh,0.04f*Hh),bl(Vec3{eR.x*0.8f+cxm*0.2f,eR.y-0.035f*Hh,eR.z},v,0.04f*Hh,0.03f*Hh,0.04f*Hh)));
        v.c[0]=(unsigned char)(255*std::min(1.f,st));v.c[1]=(unsigned char)(255*std::min(1.f,sk));v.c[2]=(unsigned char)(255*std::min(1.f,rd));}}
   }
-  Part parts[8]={{&body,skin},{&shirt,cd.col[2]},{&pants,cd.col[3]},{&shoes,cd.col[4]},{&hair,darker(cd.col[1],0.45f)},{&brow,cd.col[1]},{&eyeW,0xe6e1d8},{&iris,cd.irisCol}};
-  for(int i=0;i<8;i++){Mb& m=*parts[i].m;if(m.idx.empty())continue;if(i>0&&i<6&&i!=0)normals(m);ModelMat mm;mm.tex=wt;mm.kind=(i==0?1:i<=3?2:i<=5?3:i==7?4:4);if(i==1||i==2){mm.c2[0]=(float)i;mm.c2[1]=i==1?waistY-0.10f:waistY-0.04f;mm.c2[2]=i==1?std::fabs(hUA.x):Hh*0.06f;mm.c2[3]=i==1?0.9f:0.8f;}unsigned c=parts[i].col;mm.col[0]=((c>>16)&255)/255.f;mm.col[1]=((c>>8)&255)/255.f;mm.col[2]=(c&255)/255.f;mm.col[3]=1;if(i==0){   // optional real skin scan: skin/skin_diffuse.png|jpg (MakeHuman UV layout) in the asset or project folder replaces the flat colour
+  Part parts[10]={{&body,skin},{&shirt,cd.col[2]},{&pants,cd.col[3]},{&shoes,cd.col[4]},{&hair,darker(cd.col[1],0.45f)},{&brow,cd.col[1]},{&eyeW,0xe6e1d8},{&iris,cd.irisCol},{&jacket,cd.col[5]},{&hat,cd.col[6]}};
+  for(int i=0;i<10;i++){Mb& m=*parts[i].m;if(m.idx.empty())continue;if((i>0&&i<6)||i==8)normals(m);ModelMat mm;mm.tex=wt;mm.kind=(i==0?1:(i<=3||i>=8)?2:i<=5?3:i==7?4:4);if(i==1||i==2||i==8){mm.c2[0]=i==8?1.f:(float)i;mm.c2[1]=i==1?waistY-0.10f:i==8?waistY-0.17f:waistY-0.04f;mm.c2[2]=(i==1||i==8)?std::fabs(hUA.x):Hh*0.06f;mm.c2[3]=i==1?0.9f:i==8?0.7f:0.8f;}unsigned c=parts[i].col;mm.col[0]=((c>>16)&255)/255.f;mm.col[1]=((c>>8)&255)/255.f;mm.col[2]=(c&255)/255.f;mm.col[3]=1;if(i==0){   // optional real skin scan: skin/skin_diffuse.png|jpg (MakeHuman UV layout) in the asset or project folder replaces the flat colour
       for(const std::string& dir:{g_skinTexDir,g_assetDir+"/skin"}){if(dir.empty()||(mm.tex!=wt))break;for(const char* fn:{"skin_diffuse.png","skin_diffuse.jpg","skin_diffuse.jpeg"}){std::string p=dir+"/"+fn;std::ifstream t(p,std::ios::binary);if(!t)continue;int w=0,h=0,c=0;unsigned char* px=stbi_load(p.c_str(),&w,&h,&c,4);if(px){mm.tex=r.createTexture(px,w,h);stbi_image_free(px);mm.col[0]=mm.col[1]=mm.col[2]=1.f;break;}}}}
     int mi=(int)out.mats.size();out.mats.push_back(mm);
     ModelPrim mp;mp.mesh=r.uploadSkin(m.v,m.idx);mp.mat=mi;mp.cv=m.v;mp.ci=m.idx;out.prims.push_back(std::move(mp));}

@@ -1,4 +1,6 @@
 // Sabak Core - face animation: emotions (FACS-style presets), natural blinking, micro-expressions. Drives the ARKit-style morphs built in human.cpp.
+#include <cstdio>
+#include <cstdlib>
 #include <cmath>
 #include <cstring>
 #include <cstdint>
@@ -12,6 +14,7 @@ struct FaceState{
   std::vector<float> cur,tgtv,out;           // smoothed emotion weights / current emotion target / last written
   std::string emo="neutral";float emoK=0;
   std::shared_ptr<std::vector<float>> pcm;int rate=24000;float ls=-1,env=0,jawS=0,rndS=0,wideS=0,fricS=0,clsS=0;
+  struct Cue{float s,e;char v;};std::vector<Cue> cues;float cs=-1;
   float t=0,nextBlink=1.5f,blinkT=-1,blinkLen=0.2f;bool dbl=false;float lid=0;uint32_t rng=12345;
   float rnd(){rng=rng*1664525u+1013904223u;return (rng>>8)/16777216.f;}
 };
@@ -37,8 +40,18 @@ static const std::map<std::string,W>& presets(){static std::map<std::string,W> P
 bool ModelInst::hasFaceRig() const{return m&&m->morphIndex("eyeBlinkL")>=0;}
 void ModelInst::setEmotion(const std::string& name,float k){if(!face)face=std::make_shared<FaceState>();if(face->emo==name&&std::fabs(face->emoK-k)<1e-3f)return;face->emo=name;face->emoK=k;}
 void ModelInst::lipSync(std::shared_ptr<std::vector<float>> pcm,int rate){if(!face){face=std::make_shared<FaceState>();face->rng=(uint32_t)(uintptr_t)this*2654435761u+7;face->nextBlink=1.f+face->rnd()*3.f;}face->pcm=pcm;face->rate=rate>0?rate:24000;face->ls=pcm?0.f:-1.f;}
-void ModelInst::lipSyncStop(){if(face){face->pcm.reset();face->ls=-1;}}
-bool ModelInst::lipSyncing() const{return face&&face->pcm&&face->ls>=0;}
+int ModelInst::lipSyncCues(const std::string& src,bool fromFile){
+  std::string js=src;if(fromFile){FILE* fp=std::fopen(src.c_str(),"rb");if(!fp)return 0;js.clear();char b[4096];size_t n;while((n=std::fread(b,1,sizeof b,fp))>0)js.append(b,n);std::fclose(fp);}
+  if(!face){face=std::make_shared<FaceState>();face->rng=(uint32_t)(uintptr_t)this*2654435761u+7;face->nextBlink=1.f+face->rnd()*3.f;}
+  face->cues.clear();size_t p=0;
+  auto num=[&](const char* key,size_t from,float& o)->bool{size_t k=js.find(key,from);if(k==std::string::npos)return false;k=js.find(':',k);if(k==std::string::npos)return false;o=(float)std::atof(js.c_str()+k+1);return true;};
+  while((p=js.find("\"start\"",p))!=std::string::npos){
+    FaceState::Cue c{0,0,'X'};if(!num("\"start\"",p,c.s)||!num("\"end\"",p,c.e))break;
+    size_t kv=js.find("\"value\"",p);if(kv==std::string::npos)break;size_t q=js.find('"',js.find(':',kv)+1);if(q==std::string::npos||q+1>=js.size())break;c.v=js[q+1];
+    face->cues.push_back(c);p=kv+7;}
+  face->cs=face->cues.empty()?-1.f:0.f;return (int)face->cues.size();}
+void ModelInst::lipSyncStop(){if(face){face->pcm.reset();face->ls=-1;face->cues.clear();face->cs=-1;}}
+bool ModelInst::lipSyncing() const{return face&&((face->pcm&&face->ls>=0)||face->cs>=0);}
 bool ModelInst::faceUpdate(float dt){
   if(!m||m->morphNames.empty())return false;
   if(!face){face=std::make_shared<FaceState>();face->rng=(uint32_t)(uintptr_t)this*2654435761u+7;face->nextBlink=1.f+face->rnd()*3.f;}
@@ -75,14 +88,22 @@ bool ModelInst::faceUpdate(float dt){
       F.jawS+=(jaw-F.jawS)*k;F.rndS+=(round-F.rndS)*k;F.wideS+=(wide-F.wideS)*k;F.fricS+=(fric-F.fricS)*k;F.clsS+=((en<0.02f?1.f:0.f)-F.clsS)*(1.f-std::exp(-dt*18.f));
     }
   }
-  if(!F.pcm){float k=1.f-std::exp(-dt*14.f);F.jawS-=F.jawS*k;F.rndS-=F.rndS*k;F.wideS-=F.wideS*k;F.fricS-=F.fricS*k;F.clsS-=F.clsS*k;}
+  if(F.cs>=0&&!F.pcm){
+    F.cs+=dt;char v='X';bool done=true;for(auto& c:F.cues){if(F.cs<c.e)done=false;if(F.cs>=c.s&&F.cs<c.e)v=c.v;}
+    if(done){F.cues.clear();F.cs=-1;v='X';}
+    float jaw=0,rd=0,wd=0,fr=0,cl=0;   // Rhubarb shapes -> same smoothed channels as audio lip-sync
+    switch(v){case 'A':cl=1.f;break;case 'B':jaw=0.12f;wd=0.55f;break;case 'C':jaw=0.55f;wd=0.3f;break;case 'D':jaw=1.f;wd=0.15f;break;
+      case 'E':jaw=0.4f;rd=0.55f;break;case 'F':jaw=0.12f;rd=1.f;break;case 'G':jaw=0.18f;fr=1.f;break;case 'H':jaw=0.4f;wd=0.15f;break;default:break;}
+    float k=1.f-std::exp(-dt*26.f);F.jawS+=(jaw-F.jawS)*k;F.rndS+=(rd-F.rndS)*k;F.wideS+=(wd-F.wideS)*k;F.fricS+=(fr-F.fricS)*k;F.clsS+=(cl-F.clsS)*k;
+  }
+  if(!F.pcm&&F.cs<0){float k=1.f-std::exp(-dt*14.f);F.jawS-=F.jawS*k;F.rndS-=F.rndS*k;F.wideS-=F.wideS*k;F.fricS-=F.fricS*k;F.clsS-=F.clsS*k;}
   if(F.jawS>0.004f||F.rndS>0.004f||F.wideS>0.004f||F.fricS>0.004f||F.clsS>0.004f){
     auto add=[&](const char* nm,float v){int q=fi(nm);if(q>=0)F.cur[q]=std::min(1.f,std::max(F.cur[q],v));};
     add("jawOpen",F.jawS*0.85f);add("mouthFunnel",F.rndS*0.8f);add("mouthPucker",F.rndS*0.55f);
     add("mouthStretchL",F.wideS*0.6f+F.fricS*0.4f);add("mouthStretchR",F.wideS*0.6f+F.fricS*0.4f);
     add("mouthUpperUpL",F.fricS*0.4f+F.jawS*0.15f);add("mouthUpperUpR",F.fricS*0.4f+F.jawS*0.15f);
     add("mouthLowerDownL",F.jawS*0.3f);add("mouthLowerDownR",F.jawS*0.3f);
-    if(F.pcm)add("mouthClose",F.clsS*0.7f*(1.f-F.jawS));
+    if(F.pcm||F.cs>=0)add("mouthClose",F.clsS*0.7f*(1.f-F.jawS));
   }
   // blink: fast close, slower open; heavy emotions blink less, tired more
   float blink=0;

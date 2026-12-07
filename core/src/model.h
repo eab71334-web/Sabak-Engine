@@ -28,6 +28,7 @@ struct FaceState;
 struct Fx { bool gait=true,breath=true,secondary=true,foot=true; };
 struct Model {
   float skinP[4]={0.f,0.f,1.f,0.5f};   // freckles, wrinkles, stubble, oil (kind-1 shader)
+  float skinP2[4]={0.f,0.f,0.5f,0.f};   // acne, moles, pores (kind-1 shader)
   float sway[3]={0,0,0};   // hair sway (model space), applied in the vertex shader to kind-16 meshes
   std::string name; std::vector<ModelPrim> prims; std::vector<ModelMat> mats;
   std::vector<int> parent; std::vector<std::string> nodeName; std::vector<TRS> rest; std::vector<int> joints; std::vector<Mat4> ibm; std::vector<Anim> anims;
@@ -46,6 +47,10 @@ struct Model {
   mutable int rootIdx=-2; int rootNode() const; int roleNodeIdx(const std::string& role) const;
   void makeMotionLibrary();   // default blend tree "Move" (idle/walk/run) + additive hit/flinch layers, built from whatever the rig has
   int addClip(const std::string& name,const std::string& base);
+  // animation authoring from code (animscript.cpp)
+  int clipFromScript(const std::string& src,std::string* err=nullptr); std::string clipToScript(int ci) const;
+  int clipProcedural(const std::string& kind,const std::string& name,float dur=1.5f);   // wave nod shake breathe bow shrug point
+  int clipMirror(int ci); int clipReverse(int ci); int clipRetime(int ci,float factor); int clipLoopify(int ci); int clipCrop(int ci,float t0,float t1);
   void removeClip(int ci);
   std::string uniqueClipName(const std::string& n) const;
   bool saveClips(const std::string& dir,const std::string& id) const;
@@ -60,7 +65,9 @@ struct ModelInst {
   void play(const std::string& name,float fade=0.2f);
   // ---- motion extras: blend trees, additive layers, root motion, ragdoll
   int treeI=-1; float treePh=0,snapK=1; std::vector<TRS> snap,lastPose; std::vector<AddLayer> layers; bool rootMotion=false; Vec3 rmAcc; std::shared_ptr<RagState> rag;
-  std::vector<int> twIdx; std::vector<float> twF; bool twInit=false; float dbgWristTwist=0; std::shared_ptr<struct SoftState> soft; bool softUpdate(float dt,float fitScale); std::shared_ptr<FaceState> face; void setEmotion(const std::string& name,float k=1.f); bool faceUpdate(float dt); void lipSync(std::shared_ptr<std::vector<float>> pcm,int rate); void lipSyncStop(); bool lipSyncing() const; bool hasFaceRig() const;
+  std::vector<int> twIdx; std::vector<float> twF; bool twInit=false; float dbgWristTwist=0; std::shared_ptr<struct SoftState> soft; bool softUpdate(float dt,float fitScale); std::shared_ptr<FaceState> face; void setEmotion(const std::string& name,float k=1.f); bool faceUpdate(float dt); void lipSync(std::shared_ptr<std::vector<float>> pcm,int rate);
+  int lipSyncCues(const std::string& rhubarbJson,bool fromFile=false); /* Rhubarb mouthCues JSON (A-H,X); returns cue count */
+  void lipSyncStop(); bool lipSyncing() const; bool hasFaceRig() const;
   void playTree(const std::string& name); void playAny(const std::string& name);                       // playAny: blend tree if one has that name, else a clip
   void addLayer(const std::string& clip,float weight=1.f,const std::string& maskRole="",float fadeIn=0.10f,float fadeOut=0.25f,bool loop=false);
   void clearLayers(); Vec3 takeRootMotion();                                                              // metres in model-forward space, since last call
@@ -101,8 +108,8 @@ struct CharDef { std::string name="Character"; bool human=true; float ex[6]={0,0
     if(sw<=0.f)return false; float l=std::sqrt(sx*sx+sy*sy+sz*sz); if(l<1e-4f)return false; o[0]=sx/l;o[1]=sy/l;o[2]=sz/l; return true;}
   void flowDab(float x,float y,float z,const float* d,float amt){ long long k=hkey((int)std::floor(x/0.004f),(int)std::floor(y/0.004f),(int)std::floor(z/0.004f)); float cx=0,cy=0,cz=0; auto it=fmap.find(k); if(it!=fmap.end()){unsigned u=it->second;cx=((int)(u&255)-127.f)/127.f;cy=((int)((u>>8)&255)-127.f)/127.f;cz=((int)((u>>16)&255)-127.f)/127.f;}
     cx+=(d[0]-cx)*amt;cy+=(d[1]-cy)*amt;cz+=(d[2]-cz)*amt; auto q=[](float v){int i=(int)std::lround(v*127.f+127.f);return (unsigned)std::max(0,std::min(254,i));}; fmap[k]=q(cx)|(q(cy)<<8)|(q(cz)<<16);}
-  bool hiRig=false; unsigned irisCol=0x4a2f1c; float xs[48]; float skinP[4]={0.f,0.f,1.f,0.5f}; CharDef(){for(float& v:xs)v=0.5f;}  /*xs=face-detail sliders; skinP=freckles,wrinkles,stubble,oil*/ std::vector<std::pair<std::string,float>> xt; float hairLen=1.f,hairDens=1.f,hairCurl=0.f,hairClump=0.3f,hairFrizz=1.f,browK=1.f; int beard=0;   // Hair Studio (not saved)
-  float height=1.8f,build=0.5f,muscle=0.4f,head=0.5f,shoulder=0.5f; int hair=1,outfit=0; unsigned col[5]={0xd9a07a,0x3a2418,0x3b6fb6,0x2d3340,0x1c1c1c};   // colors: skin, hair, shirt, pants, shoes
+  bool hiRig=false; unsigned irisCol=0x4a2f1c; float xs[48]; float skinP[8]={0.f,0.f,1.f,0.5f,0.f,0.f,0.5f,0.f}; int layers=0; /* bit0 jacket, bit1 hat; skinP[4..6]=acne,moles,pores */ CharDef(){for(float& v:xs)v=0.5f;}  /*xs=face-detail sliders; skinP=freckles,wrinkles,stubble,oil*/ std::vector<std::pair<std::string,float>> xt; float hairLen=1.f,hairDens=1.f,hairCurl=0.f,hairClump=0.3f,hairFrizz=1.f,browK=1.f; int beard=0;   // Hair Studio (not saved)
+  float height=1.8f,build=0.5f,muscle=0.4f,head=0.5f,shoulder=0.5f; int hair=1,outfit=0; unsigned col[7]={0xd9a07a,0x3a2418,0x3b6fb6,0x2d3340,0x1c1c1c,0x2b3a4a,0x1c1c1c};   // colors: skin, hair, shirt, pants, shoes
   bool save(const std::string& path) const; bool load(const std::string& path); bool saveJson(const std::string& path) const; bool loadJson(const std::string& path); };
 struct FaceSl{const char* name;const char* incr;const char* decr;};   // '%' in a target name = l/r side
 extern const FaceSl kFaceSl[]; extern const int kFaceSlN;
