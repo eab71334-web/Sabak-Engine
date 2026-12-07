@@ -107,21 +107,21 @@ bool App::importVideoScene(const std::string& jsonPath){
   for(const JV& t:tr->a){std::string cls=t.str("cls");int id=(int)t.num("id");int f0=(int)t.num("f0");const JV* bx=t.get("boxes");const JV* kps=t.get("kps");if(!bx||bx->a.size()<2)continue;int n=(int)bx->a.size();
     std::vector<float> Z(n),cx(n),xw(n);float zs=0;
     for(int k=0;k<n;k++){const JV& b=bx->a[k];float x1=(float)b.a[0].n,y1=(float)b.a[1].n,x2=(float)b.a[2].n,y2=(float)b.a[3].n;float z=zOf(y2,y2-y1);zs=k?zs+(z-zs)*0.2f:z;Z[k]=zs;cx[k]=(x1+x2)*0.5f;xw[k]=(cx[k]-W*0.5f)/fpx*zs;}
-    float dur=n/fps;maxDur=std::max(maxDur,dur);
+    int T=std::max((int)root.num("frames",0),f0+n);float dur=T/fps;maxDur=std::max(maxDur,dur);auto ix=[&](int k){return std::max(0,std::min(n-1,k-f0));};auto inR=[&](int k){return k>=f0&&k<f0+n;};
     if(cls=="person"&&kps&&(int)kps->a.size()==n){std::string an="gen:student:"+std::to_string(id%6);Model* m=modelFor(an);if(!m)continue;
-      std::vector<Model::PoseFrame> fr(n);std::vector<float> sc(n);for(int k=0;k<n;k++){for(int j=0;j<17;j++)for(int c=0;c<3;c++)fr[k].k[j][c]=(float)kps->a[k].a[j].a[c].n;sc[k]=fpx/Z[k];}
+      std::vector<Model::PoseFrame> fr(T);std::vector<float> sc(T);for(int k=0;k<T;k++){int q=ix(k);for(int j=0;j<17;j++)for(int c=0;c<3;c++)fr[k].k[j][c]=(float)kps->a[q].a[j].a[c].n;sc[k]=fpx/Z[q];}
       std::vector<float> yaw;int ci=m->clipFromPose2D("vid_"+std::to_string(id),fr,sc,fps,W,&yaw);if(ci<0)continue;
       auto& en=scene_.add(P_MODEL,"Person "+std::to_string(id));en.asset=an;en.anim=m->clips[ci].name;en.footIK=false;
-      for(int k=0;k<n;k++){PathKey pk;pk.t=k/fps;pk.pos={xw[k],0,-Z[k]};pk.yaw=yaw[k];en.path.push_back(pk);}en.pathDur=dur;en.pos=en.path[0].pos;en.rot.y=en.path[0].yaw;people++;continue;}
+      for(int k=0;k<T;k++){int q=ix(k);PathKey pk;pk.t=k/fps;pk.pos={xw[q],inR(k)?0.f:-500.f,-Z[q]};pk.yaw=yaw[k];en.path.push_back(pk);}en.pathDur=dur;en.pos=en.path[0].pos;en.rot.y=en.path[0].yaw;people++;continue;}
     if(cls=="person")continue;
     // objects: animals -> horse model, vehicles -> car model, everything else -> a box of the same size
-    std::string as;bool animal=cls=="horse"||cls=="cow"||cls=="sheep"||cls=="dog"||cls=="cat"||cls=="zebra"||cls=="giraffe"||cls=="elephant"||cls=="bear";bool veh=cls=="car"||cls=="truck"||cls=="bus"||cls=="motorcycle";
+    std::string as;bool animal=cls=="horse"||cls=="cow"||cls=="sheep"||cls=="dog"||cls=="cat"||cls=="zebra"||cls=="giraffe"||cls=="elephant"||cls=="bear";bool veh=cls=="car"||cls=="truck"||cls=="bus";
     if(animal)as="gen:horse";else if(veh)as="gen:car";
     auto& en=scene_.add(as.empty()?P_BOX:P_MODEL,cls+" "+std::to_string(id));float hM=0,wM=0;
     {const JV& b=bx->a[n/2];float x1=(float)b.a[0].n,y1=(float)b.a[1].n,x2=(float)b.a[2].n,y2=(float)b.a[3].n;hM=(y2-y1)/(fpx/Z[n/2]);wM=(x2-x1)/(fpx/Z[n/2]);}
     if(!as.empty()){en.asset=as;Model* m=modelFor(as);float mh=m&&m->height>0.1f?m->height:1.5f;float sc=animal?(cls=="dog"||cls=="cat"?0.5f:hM/mh):hM/mh;sc=std::max(0.2f,std::min(6.f,sc));en.scale={sc,sc,sc};if(animal&&m&&m->animIndex("walk")>=0)en.anim="walk";}
-    else{en.scale={std::max(0.1f,wM),std::max(0.1f,hM),std::max(0.1f,wM*0.8f)};en.color=Col::hex(0x8a8f99);}
-    float yawP=0;for(int k=0;k<n;k++){int k0=std::max(0,k-4),k1=std::min(n-1,k+4);float vx=xw[k1]-xw[k0],vz=-(Z[k1]-Z[k0]);float sp=std::sqrt(vx*vx+vz*vz)/std::max(1e-3f,(k1-k0)/fps);if(sp>0.4f)yawP=std::atan2(vx,vz)*57.29578f;PathKey pk;pk.t=k/fps;pk.pos={xw[k],as.empty()?hM*0.5f:0.f,-Z[k]};pk.yaw=yawP;en.path.push_back(pk);}
+    else{hM=std::min(hM,3.f);wM=std::min(wM,3.f);en.scale={std::max(0.1f,wM),std::max(0.1f,hM),std::max(0.1f,wM*0.8f)};en.color=Col::hex(0x8a8f99);}
+    float yawP=0;for(int k=0;k<T;k++){int q=ix(k);int k0=std::max(0,q-4),k1=std::min(n-1,q+4);float vx=xw[k1]-xw[k0],vz=-(Z[k1]-Z[k0]);float sp=std::sqrt(vx*vx+vz*vz)/std::max(1e-3f,(k1-k0)/fps);if(sp>0.4f)yawP=std::atan2(vx,vz)*57.29578f;PathKey pk;pk.t=k/fps;pk.pos={xw[q],inR(k)?(as.empty()?hM*0.5f:0.f):-500.f,-Z[q]};pk.yaw=yawP;en.path.push_back(pk);}
     en.pathDur=dur;en.pos=en.path[0].pos;en.rot.y=en.path[0].yaw;objs++;}
   toast("Scene: "+std::to_string(people)+" people, "+std::to_string(objs)+" objects");return people+objs>0;}
 }
