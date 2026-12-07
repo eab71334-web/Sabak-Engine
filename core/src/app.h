@@ -84,6 +84,7 @@ private:
   CharDef& teacherDef();
   // class scene (teachscene.cpp)
   Scene tcScene_; Target tcTarget_,tcFullT_; bool tcOk_=false,tcRun_=false,tcFull_=false,tcAuto_=true; float tcT_=0; int tcCam_=0,tcTeacher_=-1,tcBook_=-1,tcStu_[6]={-1,-1,-1,-1,-1,-1}; int tcInk_[6][5]; int tcChalk_[6]; int tcSeq_=0; int tcFW_=0,tcFH_=0;
+  bool importVideoScene(const std::string& jsonPath); float vsT_=0; bool vsCam_=false; float vsCamH_=1.4f,vsFov_=1.0f;   // video -> scene reconstruction (videoscene.cpp)
   std::shared_ptr<struct TcCine> tcC_; bool dbgCam_=false; bool dbgFace_=false; Vec3 dbgFE_,dbgFT_; float dbgFF_=0.5f,dbgTwist_=0,dbgTwist2_=0; std::string dbgAnim_,dbgAsset_; Vec3 dbgC0_,dbgC1_; float dbgFov_=0.9f; std::string tcSub_; float tcFade_=1.f;
   void teachBuild(); void teachUpdate(float dt); void teachRender(); void drawTeach(); void teachTap(int id); void teachCineMake();
  

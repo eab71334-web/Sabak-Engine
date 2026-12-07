@@ -48,6 +48,8 @@ struct Model {
   void makeMotionLibrary();   // default blend tree "Move" (idle/walk/run) + additive hit/flinch layers, built from whatever the rig has
   int addClip(const std::string& name,const std::string& base);
   // animation authoring from code (animscript.cpp)
+  struct PoseFrame{float k[17][3];};   // COCO-17 keypoints in pixels + confidence
+  int clipFromPose2D(const std::string& name,const std::vector<PoseFrame>& fr,const std::vector<float>& pxPerM,float fps,float imgW,std::vector<float>* yawDeg=nullptr);   // video pose -> engine clip (videoscene.cpp)
   int clipFromScript(const std::string& src,std::string* err=nullptr); std::string clipToScript(int ci) const;
   int clipProcedural(const std::string& kind,const std::string& name,float dur=1.5f);   // wave nod shake breathe bow shrug point
   int clipMirror(int ci); int clipReverse(int ci); int clipRetime(int ci,float factor); int clipLoopify(int ci); int clipCrop(int ci,float t0,float t1);

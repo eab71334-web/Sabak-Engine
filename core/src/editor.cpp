@@ -221,7 +221,8 @@ void App::drawEditor(){float W=W_/ui.s();float H=H_/ui.s();A_=1;oy_=0;
     float gh=scene_.height(cam.x,cam.z)+0.6f;if(cam.y<gh)cam.y=gh;}
   else{tg=ecTarget_;cam=tg+Vec3{std::sin(ecYaw_)*std::cos(ecPitch_)*ecDist_,std::sin(ecPitch_)*ecDist_,std::cos(ecYaw_)*std::cos(ecPitch_)*ecDist_};
     float gh=scene_.height(cam.x,cam.z)+1.0f;if(cam.y<gh)cam.y=gh;}
-  renderScene(scene_,cam,tg,0.95f);gizmoUpdate();ui.begin(W_,H_);float S=ui.s();
+  float vf=0.95f;if(vsCam_&&!play_){cam={0,vsCamH_,0};tg={0,vsCamH_,-10};vf=vsFov_;}
+  renderScene(scene_,cam,tg,vf);gizmoUpdate();ui.begin(W_,H_);float S=ui.s();
   if(crEd_){drawCreator(W,H);return;}
   if(scEd_){drawSculpt(W,H);return;}
   if(pmEd_){drawModelStudio(W,H);return;}
@@ -341,6 +342,7 @@ void App::dbgMotion(int op,float a,float b){
       int b=M.clipProcedural("wave","wave1",1.6f);int bad=M.clipFromScript("clip x\nkey 0 nosuchbone rot 1 1 1\n",&er);std::string er2=er;int c=M.clipMirror(b),d=M.clipReverse(a),r=M.clipRetime(a,2.f),l=M.clipLoopify(a),cr=M.clipCrop(a,0.5f,1.5f);
       std::printf("{\"script\":%d,\"wave\":%d,\"bad\":%d,\"err\":\"%s\",\"mirror\":%d,\"rev\":%d,\"retime\":%d,\"loop\":%d,\"crop\":%d,\"clips\":%zu,\"durCrop\":%.2f}\n%s",a,b,bad,er2.c_str(),c,d,r,l,cr,M.clips.size(),cr>=0?M.clips[cr].dur:0.f,M.clipToScript(a).c_str());}
     }return;}
+  if(op==27){if(scr_!=EDITOR)go(EDITOR);const char* vp=std::getenv("SABAK_VSCENE");bool ok=vp&&importVideoScene(vp);std::printf("{\"vscene\":%d,\"ents\":%zu}\n",(int)ok,scene_.ents.size());vsT_=a;for(int i=0;i<20;i++){update(1/60.f);render();}return;}
   if(op==24){if(scr_!=EDITOR)go(EDITOR);Model* hm=modelFor("gen:hero");if(!hm)return;int added=0;std::error_code ec;std::vector<std::string> fl;for(auto& f:std::filesystem::directory_iterator(g_assetDir+"/mocap",ec))if(f.path().extension()==".bvh")fl.push_back(f.path().string());std::sort(fl.begin(),fl.end());
     for(auto& f:fl){Model src;int mp=0;if(loadModel(*r_,f,hm->height,src))added+=hm->retargetFrom(src,mp,true);}
     scene_=Scene();auto& en=scene_.add(P_MODEL,"MM");en.asset="gen:hero";en.pos={0,0,0};en.anim="idle";for(int i=0;i<5;i++){update(1/60.f);render();}
