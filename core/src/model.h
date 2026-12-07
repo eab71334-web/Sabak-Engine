@@ -117,6 +117,7 @@ struct FaceSl{const char* name;const char* incr;const char* decr;};   // '%' in 
 extern const FaceSl kFaceSl[]; extern const int kFaceSlN;
 extern std::string g_skinTexDir;
 bool buildCharacter(Renderer& r,const CharDef& cd,Model& out);
+bool charFromSpec(Renderer& r,const std::string& specText,CharDef& cd,std::string& report);   // measurement sheet -> fitted CharDef (charspec.cpp)
 bool buildHuman(Renderer& r,const CharDef& cd,Model& out);
 bool buildCar(Renderer& r,const std::string& spec,Model& out);
 bool buildHorse(Renderer& r,const std::string& spec,Model& out);

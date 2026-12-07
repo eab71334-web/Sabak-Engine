@@ -1,0 +1,15 @@
+name: Test man
+height_cm: 182
+weight_kg: 88
+age: 38
+sex: male
+ethnicity: caucasian
+shoulder_cm: 48
+chest_cm: 104
+waist_cm: 90
+hip_cm: 101
+neck_cm: 40
+inseam_cm: 84
+muscle: 0.55
+wrinkles: 0.4
+bones: 100
