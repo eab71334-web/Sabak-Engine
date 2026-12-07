@@ -20,7 +20,7 @@ static float hullPerimeter(std::vector<std::pair<float,float>>& p){if(p.size()<3
 static bool measureBody(const Model& m,BodyMeasure& out){
   if(m.prims.empty())return false;const ModelPrim* bp=nullptr;for(auto& p:m.prims)if(p.mat>=0&&p.mat<(int)m.mats.size()&&m.mats[p.mat].kind==1&&!p.cv.empty()){bp=&p;break;}if(!bp)return false;
   std::vector<std::string> jr(m.joints.size());for(size_t i=0;i<m.joints.size();i++){int n=m.joints[i];jr[i]=n>=0&&n<(int)m.nodeName.size()?m.nodeName[n]:"";}
-  auto isArm=[&](int j){if(j<0||j>=(int)jr.size())return false;const std::string& s=jr[j];return s.find("arm")!=std::string::npos||s.find("hand")!=std::string::npos||s.find("finger")!=std::string::npos||s.find("thumb")!=std::string::npos||s.find("clavicle")!=std::string::npos||s.find("shoulder")!=std::string::npos||s.find("twist_upa")!=std::string::npos||s.find("twist_fore")!=std::string::npos||s.find("twist_wri")!=std::string::npos;};
+  auto isArm=[&](int j){if(j<0||j>=(int)jr.size())return false;const std::string& s=jr[j];return s.find("arm")!=std::string::npos||s.find("hand")!=std::string::npos||s.find("finger")!=std::string::npos||s.find("thumb")!=std::string::npos||s.find("clavicle")!=std::string::npos||s.find("shoulder")!=std::string::npos||s.find("twist_upa")!=std::string::npos||s.find("wrist")!=std::string::npos||s.find("metacarpal")!=std::string::npos||s.find("twist_fore")!=std::string::npos||s.find("twist_wri")!=std::string::npos;};
   auto isHead=[&](int j){if(j<0||j>=(int)jr.size())return false;const std::string& s=jr[j];return s.find("head")!=std::string::npos||s.find("jaw")!=std::string::npos||s.find("eye")!=std::string::npos||s.find("tongue")!=std::string::npos||s.find("brow")!=std::string::npos||s.find("lid")!=std::string::npos;};
   auto isNeck=[&](int j){return j>=0&&j<(int)jr.size()&&jr[j].find("neck")!=std::string::npos;};
   float yMin=1e9f,yMax=-1e9f;for(auto& v:bp->cv){yMin=std::min(yMin,v.p[1]);yMax=std::max(yMax,v.p[1]);}float F=m.fit;float H=(yMax-yMin);out.height=H*F*100.f;
@@ -60,9 +60,12 @@ bool charFromSpec(Renderer& r,const std::string& specText,CharDef& cd,std::strin
   if(sp.col.count("skin"))cd.col[0]=sp.col["skin"];if(sp.col.count("hair_color"))cd.col[1]=sp.col["hair_color"];if(sp.col.count("shirt"))cd.col[2]=sp.col["shirt"];if(sp.col.count("pants"))cd.col[3]=sp.col["pants"];if(sp.col.count("shoes"))cd.col[4]=sp.col["shoes"];if(sp.col.count("eyes"))cd.irisCol=sp.col["eyes"];
   // extra mesh targets that control the measurements directly: (name,value) pairs in cd.xt
   auto setXt=[&](const char* inc,const char* dec,float v){cd.xt.erase(std::remove_if(cd.xt.begin(),cd.xt.end(),[&](const std::pair<std::string,float>& p){return p.first==inc||p.first==dec;}),cd.xt.end());if(v>0.002f)cd.xt.push_back({inc,v});else if(v<-0.002f)cd.xt.push_back({dec,-v});};
-  struct Knob{float v=0;};float kTorsoH=0,kTorsoD=0,kHipH=0,kHipD=0,kNeck=0,kBelly=0,kShoulder=0,kTorsoV=0;
+  struct Knob{float v=0;};float kTorsoH=0,kTorsoD=0,kHipH=0,kHipD=0,kNeck=0,kBelly=0,kShoulder=0,kTorsoV=0,kArm=0,kLeg=0;
   auto apply=[&](){setXt("torso/torso-scale-horiz-incr","torso/torso-scale-horiz-decr",kTorsoH);setXt("torso/torso-scale-depth-incr","torso/torso-scale-depth-decr",kTorsoD);setXt("hip/hip-scale-horiz-incr","hip/hip-scale-horiz-decr",kHipH);setXt("hip/hip-scale-depth-incr","hip/hip-scale-depth-decr",kHipD);
-    setXt("neck/neck-scale-horiz-incr","neck/neck-scale-horiz-decr",kNeck);setXt("stomach/stomach-pregnant-incr","stomach/stomach-pregnant-decr",kBelly);setXt("torso/torso-vshape-incr","torso/torso-vshape-decr",kShoulder);setXt("torso/torso-scale-vert-incr","torso/torso-scale-vert-decr",kTorsoV);};
+    setXt("neck/neck-scale-horiz-incr","neck/neck-scale-horiz-decr",kNeck);setXt("stomach/stomach-pregnant-incr","stomach/stomach-pregnant-decr",kBelly);setXt("torso/torso-vshape-incr","torso/torso-vshape-decr",kShoulder);setXt("torso/torso-scale-vert-incr","torso/torso-scale-vert-decr",kTorsoV);
+    setXt("armslegs/%-upperarm-scale-vert-incr","armslegs/%-upperarm-scale-vert-decr",kArm);setXt("armslegs/%-lowerarm-scale-vert-incr","armslegs/%-lowerarm-scale-vert-decr",kArm);
+    setXt("armslegs/%-upperleg-scale-vert-incr","armslegs/%-upperleg-scale-vert-decr",kLeg);setXt("armslegs/%-lowerleg-scale-vert-incr","armslegs/%-lowerleg-scale-vert-decr",kLeg);
+    setXt("armslegs/%-hand-scale-incr","armslegs/%-hand-scale-decr",get("hand_scale",0));setXt("armslegs/%-hand-fingers-length-incr","armslegs/%-hand-fingers-length-decr",get("finger_length",0));setXt("armslegs/%-foot-scale-incr","armslegs/%-foot-scale-decr",get("foot_scale",0));};
   BodyMeasure bm;Model tmp;std::ostringstream rp;
   auto build=[&](){tmp=Model();apply();if(!buildCharacter(r,cd,tmp))return false;return measureBody(tmp,bm);};
   if(!build()){report="error: could not build the character";return false;}
@@ -70,7 +73,7 @@ bool charFromSpec(Renderer& r,const std::string& specText,CharDef& cd,std::strin
   struct T{const char* label;float want;float* cur;float* knob;float gain;float lo,hi;};
   for(int it=0;it<12;it++){
     T ts[]={{"chest",get("chest_cm",0),&bm.chest,&kTorsoD,0.9f,-1,1},{"chest",0,nullptr,nullptr,0,0,0},{"waist",get("waist_cm",0),&bm.waist,&kBelly,1.0f,-1,1.8f},{"hip",get("hip_cm",0),&bm.hip,&kHipH,0.9f,-1,1},
-      {"neck",get("neck_cm",0),&bm.neck,&kNeck,1.0f,-1,1},{"shoulder",get("shoulder_cm",0),&bm.shoulder,&kShoulder,1.2f,-1,1},{"inseam",get("inseam_cm",0),&bm.inseam,&kTorsoV,-1.4f,-1,1}};
+      {"neck",get("neck_cm",0),&bm.neck,&kNeck,1.0f,-1,1},{"shoulder",get("shoulder_cm",0),&bm.shoulder,&kShoulder,1.2f,-1,1},{"inseam",get("inseam_cm",0),&bm.inseam,&kLeg,1.0f,-1,1},{"arm",get("arm_cm",0),&bm.arm,&kArm,1.0f,-1,1}};
     bool any=false;for(auto& t:ts){if(!t.cur||t.want<=1.f||*t.cur<=1.f)continue;float e=(t.want-*t.cur)/ *t.cur;if(std::fabs(e)<0.004f)continue;any=true;*t.knob=std::min(t.hi,std::max(t.lo,*t.knob+e*t.gain*5.f));}
     if(has("chest_cm")&&bm.chest>1.f){float e=(get("chest_cm",0)-bm.chest)/bm.chest;if(std::fabs(e)>0.004f){any=true;kTorsoH=std::min(1.f,std::max(-1.f,kTorsoH+e*5.f));}}
     if(has("waist_cm")&&bm.waist>1.f){float e=(get("waist_cm",0)-bm.waist)/bm.waist;if(std::fabs(e)>0.004f){kTorsoD=std::min(1.f,std::max(-1.f,kTorsoD+e*1.5f));}}
@@ -80,6 +83,6 @@ bool charFromSpec(Renderer& r,const std::string& specText,CharDef& cd,std::strin
   // report
   auto line=[&](const char* nm,float want,float got){if(want>0)rp<<nm<<": wanted "<<want<<"  got "<<got<<"  ("<<(got-want>=0?"+":"")<<(got-want)<<")\n";else rp<<nm<<": "<<got<<" (not specified)\n";};
   line("height_cm",has("height_cm")?get("height_cm",0):0,bm.height);line("chest_cm",get("chest_cm",0),bm.chest);line("waist_cm",get("waist_cm",0),bm.waist);line("hip_cm",get("hip_cm",0),bm.hip);line("shoulder_cm",get("shoulder_cm",0),bm.shoulder);
-  line("neck_cm",get("neck_cm",0),bm.neck);line("inseam_cm",get("inseam_cm",0),bm.inseam);line("head_cm",get("head_cm",0),bm.head);rp<<"arm_cm: "<<bm.arm<<"\nbones: "<<bm.bones<<"\nbmi: "<<(has("weight_kg")?get("weight_kg",0)/(H*H):0)<<"\n";
+  line("neck_cm",get("neck_cm",0),bm.neck);line("inseam_cm",get("inseam_cm",0),bm.inseam);line("head_cm",get("head_cm",0),bm.head);line("arm_cm",get("arm_cm",0),bm.arm);rp<<"bones: "<<bm.bones<<"\nbmi: "<<(has("weight_kg")?get("weight_kg",0)/(H*H):0)<<"\n";
   report=rp.str();return true;}
 }

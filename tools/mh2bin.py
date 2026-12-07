@@ -70,7 +70,7 @@ for g in ['female','male']:
 for r in ['african','asian','caucasian']:
     for g in ['female','male']:
         for a in ['young','old']:addT(f'r-{r}-{g}-{a}',f'{D}/targets/macrodetails/{r}-{g}-{a}.target')
-for d in ['head','forehead','eyes','nose','mouth','ears','chin','cheek','neck','torso','hip','stomach','buttocks']:
+for d in ['head','forehead','eyes','nose','mouth','ears','chin','cheek','neck','torso','hip','stomach','buttocks','armslegs','breast']:
     for p in sorted(glob.glob(f'{D}/targets/{d}/*.target')):addT(d+'/'+os.path.basename(p)[:-7],p)
 for p in sorted(glob.glob(f'{D}/targets/expression/units/caucasian/*.target')):addT('x/'+os.path.basename(p)[:-7],p)
 # ---- write
