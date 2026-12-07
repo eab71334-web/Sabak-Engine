@@ -6,6 +6,11 @@ Usage: python3 video2scene.py input.mp4 out.sabakscene.json [--max-seconds 20] [
 import argparse, json, sys
 import cv2
 from ultralytics import YOLO
+import os
+import numpy as np
+import mediapipe as mp
+from mediapipe.tasks import python as mpt
+from mediapipe.tasks.python import vision as mpv
 
 ap = argparse.ArgumentParser()
 ap.add_argument("video"); ap.add_argument("out")
@@ -14,6 +19,7 @@ ap.add_argument("--fps", type=float, default=30.0)
 ap.add_argument("--pose-model", default="yolo11m-pose.pt")
 ap.add_argument("--det-model", default="yolo11m.pt")
 ap.add_argument("--min-frames", type=int, default=8)
+ap.add_argument("--mp-dir", default="models_mp")   # pose_landmarker_heavy.task + face_landmarker.task
 a = ap.parse_args()
 
 cap = cv2.VideoCapture(a.video)
@@ -24,6 +30,41 @@ step = max(1, round(src_fps / a.fps)); fps = src_fps / step
 max_frames = int(a.max_seconds * fps)
 
 pose = YOLO(a.pose_model); det = YOLO(a.det_model)
+use_mp = os.path.exists(os.path.join(a.mp_dir, "pose_landmarker_heavy.task"))
+if use_mp:
+    plm = mpv.PoseLandmarker.create_from_options(mpv.PoseLandmarkerOptions(base_options=mpt.BaseOptions(model_asset_path=os.path.join(a.mp_dir, "pose_landmarker_heavy.task")), num_poses=1))
+    flm = None
+    fp = os.path.join(a.mp_dir, "face_landmarker.task")
+    if os.path.exists(fp):
+        flm = mpv.FaceLandmarker.create_from_options(mpv.FaceLandmarkerOptions(base_options=mpt.BaseOptions(model_asset_path=fp), output_face_blendshapes=True, num_faces=1))
+MP2COCO = [0, 2, 5, 7, 8, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]
+def mp_pose(img, box):
+    """3D body pose (metres, camera space x right / y up / z toward camera) of the person inside box"""
+    h, w = img.shape[:2]; x1, y1, x2, y2 = box; bw, bh = x2 - x1, y2 - y1
+    X1, Y1, X2, Y2 = int(max(0, x1 - bw * .15)), int(max(0, y1 - bh * .1)), int(min(w, x2 + bw * .15)), int(min(h, y2 + bh * .1))
+    crop = np.ascontiguousarray(img[Y1:Y2, X1:X2, ::-1])
+    if crop.size == 0: return None
+    r = plm.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=crop))
+    if not r.pose_world_landmarks: return None
+    L = r.pose_world_landmarks[0]
+    return [[L[i].x, -L[i].y, -L[i].z, min(L[i].visibility, L[i].presence)] for i in MP2COCO]
+def mp_face(img, kp):
+    """52 ARKit blendshape weights from the head region"""
+    if flm is None: return None
+    h, w = img.shape[:2]; pts = [(k[0], k[1]) for k in kp[:5] if k[2] > 0.3]
+    if len(pts) < 2: return None
+    xs = [p[0] for p in pts]; ys = [p[1] for p in pts]; cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+    sz = max(max(xs) - min(xs), max(ys) - min(ys), 24) * 2.4
+    X1, Y1, X2, Y2 = int(max(0, cx - sz / 2)), int(max(0, cy - sz / 2)), int(min(w, cx + sz / 2)), int(min(h, cy + sz / 2))
+    crop = np.ascontiguousarray(img[Y1:Y2, X1:X2, ::-1])
+    if crop.size == 0: return None
+    r = flm.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=crop))
+    if not r.face_blendshapes: return None
+    out = {}
+    for c in r.face_blendshapes[0]:
+        nm = c.category_name.replace("Left", "L").replace("Right", "R")
+        if c.score > 0.02 and nm != "_neutral": out[nm] = round(c.score, 3)
+    return out
 people = {}   # id -> {frame: (box, kps)}
 objs = {}     # id -> {"cls":..., frame: box}
 fi = 0; n = 0
@@ -37,7 +78,10 @@ while n < max_frames:
             kxy = r.keypoints.xy.tolist(); kc = r.keypoints.conf.tolist() if r.keypoints.conf is not None else None
             for i, tid in enumerate(ids):
                 kp = [[kxy[i][j][0], kxy[i][j][1], (kc[i][j] if kc else 1.0)] for j in range(17)]
-                people.setdefault(tid, {})[n] = (bx[i], kp)
+                extra = None
+                if use_mp:
+                    extra = (mp_pose(img, bx[i]), mp_face(img, kp))
+                people.setdefault(tid, {})[n] = (bx[i], kp, extra)
         d = det.track(img, persist=True, verbose=False, tracker="bytetrack.yaml")[0]
         if d.boxes is not None and d.boxes.id is not None:
             for tid, c, b in zip(d.boxes.id.int().tolist(), d.boxes.cls.int().tolist(), d.boxes.xyxy.tolist()):
@@ -57,7 +101,7 @@ def fill(frames):
         if isinstance(A, tuple):
             box = [A[0][i] + (B[0][i] - A[0][i]) * t for i in range(4)]
             kp = [[A[1][j][c] + (B[1][j][c] - A[1][j][c]) * t for c in range(3)] for j in range(17)]
-            out.append((box, kp))
+            out.append((box, kp, A[2]))
         else:
             out.append([A[i] + (B[i] - A[i]) * t for i in range(4)])
     return f0, out
@@ -66,7 +110,18 @@ tracks = []
 for tid, fr in people.items():
     if len(fr) < a.min_frames: continue
     f0, seq = fill(fr)
-    tracks.append({"id": tid, "cls": "person", "f0": f0, "boxes": [s[0] for s in seq], "kps": [s[1] for s in seq]})
+    t = {"id": tid, "cls": "person", "f0": f0, "boxes": [s[0] for s in seq], "kps": [s[1] for s in seq]}
+    if use_mp:
+        last3 = None; k3 = []; fc = []
+        for s in seq:
+            e = s[2] or (None, None)
+            if e[0] is not None: last3 = e[0]
+            k3.append(last3); fc.append(e[1] or {})
+        first = next((v for v in k3 if v is not None), None)
+        if first is not None:
+            t["kp3"] = [v if v is not None else first for v in k3]
+            if any(fc): t["face"] = fc
+    tracks.append(t)
 for tid, fr in objs.items():
     cls = fr.pop("cls")
     if len(fr) < a.min_frames: continue

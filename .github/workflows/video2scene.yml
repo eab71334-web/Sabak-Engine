@@ -15,7 +15,11 @@ jobs:
         with: {python-version: "3.11"}
       - run: |
           pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-          pip install ultralytics opencv-python-headless lap
+          pip install ultralytics opencv-python-headless lap mediapipe
+          mkdir -p models_mp
+          curl -sL -o models_mp/pose_landmarker_heavy.task https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/latest/pose_landmarker_heavy.task
+          curl -sL -o models_mp/face_landmarker.task https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task
+          ls -la models_mp
       - run: |
           mkdir -p scenes
           name=$(basename "${{ inputs.video }}"); name="${name%.*}"
