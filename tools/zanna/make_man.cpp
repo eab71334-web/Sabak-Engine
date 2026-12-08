@@ -32,6 +32,9 @@ int main(int argc,char** argv){
     "key 0 spine1 rot 0 0 0\nkey 0.55 spine1 rot -10 0 0\nkey 0.8 spine1 rot 20 0 0\nkey 1.2 spine1 rot 0 0 0\n",&er);
   if(sw<0){std::printf("swat: %s\n",er.c_str());return 1;}
   m.anims.back().name="z_swat";
+  int br=m.clipProcedural("breathe","calm",3.0f);
+  if(br<0){std::puts("breathe failed");return 1;}
+  m.anims.back().name="z_calm";
   // game-sized mesh: drop strand hair and face morphs
   std::vector<sk::ModelPrim> keep;for(auto& p:m.prims){if(m.mats[p.mat].kind==16)continue;p.md.clear();keep.push_back(std::move(p));}
   m.prims=std::move(keep);m.morphNames.clear();
@@ -48,6 +51,8 @@ int main(int argc,char** argv){
   std::printf("\nbones:");for(auto& n:m.nodeName)std::printf(" %s[%s]",n.c_str(),m.boneRole((int)(&n-&m.nodeName[0])).c_str());
   std::printf("\nheight %.2f\n",m.height);
   for(auto& p:m.prims){auto& mt=m.mats[p.mat];std::printf("prim verts=%zu tris=%zu kind=%d col=%.2f,%.2f,%.2f,%.2f img=%zu\n",p.cv.size(),p.ci.size()/3,mt.kind,mt.col[0],mt.col[1],mt.col[2],mt.col[3],mt.img.size());}
+  // engine colours are sRGB; glTF base colours are linear
+  for(auto& mt:m.mats)for(int k=0;k<3;k++)mt.col[k]=std::pow(mt.col[k],2.2f);
   std::string err;if(!sk::exportGlb(m,argv[2],err)){std::printf("export failed: %s\n",err.c_str());return 1;}
   return 0;
 }
