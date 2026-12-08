@@ -192,6 +192,27 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
       uint32_t b0=(uint32_t)hat.v.size();for(int i=0;i<=NS;i++){float a=6.2831853f*i/NS;float fr=std::max(0.f,std::cos(a));float L=0.075f*fr*fr+0.004f;float x0=Rx*std::sin(a),z0=cz+Rz*std::cos(a);float x1=(Rx+L)*std::sin(a),z1=cz+(Rz+L)*std::cos(a);
         push(x0,y0,z0,0,1,0,i/(float)NS,0);push(x1,y0-0.012f*fr,z1,0,1,0,i/(float)NS,1);}
       for(int i=0;i<NS;i++){uint32_t a=b0+i*2,b=a+1,c=a+2,d2=a+3;hat.idx.insert(hat.idx.end(),{a,b,c,c,b,d2,a,c,b,c,d2,b});}}}
+  // glasses (layers bit2) + scarf (bit3): thin tube geometry sharing the cap mesh; vertex colour tints (glasses dark)
+  if(cd.layers&12){
+    auto vtx=[&](float x,float y,float z,float nx,float ny,float nz,unsigned char cc,int jn){SkinVertex sv{};sv.p[0]=x;sv.p[1]=y;sv.p[2]=z;float l=std::sqrt(nx*nx+ny*ny+nz*nz)+1e-9f;sv.n[0]=nx/l;sv.n[1]=ny/l;sv.n[2]=nz/l;sv.j[0]=(unsigned char)jn;sv.w[0]=1.f;sv.c[0]=sv.c[1]=sv.c[2]=cc;sv.c[3]=255;hat.v.push_back(sv);return (uint32_t)(hat.v.size()-1);};
+    auto tube=[&](Vec3 p0,Vec3 p1,float r,unsigned char cc,int jn){Vec3 ax{p1.x-p0.x,p1.y-p0.y,p1.z-p0.z};float L=std::sqrt(ax.x*ax.x+ax.y*ax.y+ax.z*ax.z);if(L<1e-6f)return;ax={ax.x/L,ax.y/L,ax.z/L};
+      Vec3 up=std::fabs(ax.y)<0.9f?Vec3{0,1,0}:Vec3{1,0,0};Vec3 u{ax.y*up.z-ax.z*up.y,ax.z*up.x-ax.x*up.z,ax.x*up.y-ax.y*up.x};float ul=std::sqrt(u.x*u.x+u.y*u.y+u.z*u.z);u={u.x/ul,u.y/ul,u.z/ul};Vec3 w{ax.y*u.z-ax.z*u.y,ax.z*u.x-ax.x*u.z,ax.x*u.y-ax.y*u.x};
+      const int K=6;uint32_t b=(uint32_t)hat.v.size();for(int e=0;e<2;e++){Vec3 P=e?p1:p0;for(int k=0;k<K;k++){float a=6.2831853f*k/K;float cx=std::cos(a),sx=std::sin(a);Vec3 n{u.x*cx+w.x*sx,u.y*cx+w.y*sx,u.z*cx+w.z*sx};vtx(P.x+n.x*r,P.y+n.y*r,P.z+n.z*r,n.x,n.y,n.z,cc,jn);}}
+      for(int k=0;k<K;k++){uint32_t a0=b+k,a1=b+(k+1)%K,c0=a0+K,c1=a1+K;hat.idx.insert(hat.idx.end(),{a0,c0,a1,a1,c0,c1,a0,a1,c0,a1,c1,c0});}};
+    if(cd.layers&4){float ex=(std::fabs(eL.x-eR.x))*0.5f,cxm=(eL.x+eR.x)*0.5f;float zE=-1e9f;for(const SkinVertex& sv:body.v){if(nameOf(dom(sv))!="head")continue;if(std::fabs(std::fabs(sv.p[0]-cxm)-ex)<0.022f&&std::fabs(sv.p[1]-eyeY)<0.022f)zE=std::max(zE,sv.p[2]);}
+      if(zE>-1e8f){zE+=0.014f;float rx=ex*0.78f,ry=rx*0.78f;unsigned char fc=34;const int N=22;
+        for(int sd=-1;sd<=1;sd+=2){float cx=cxm+sd*ex;for(int i=0;i<N;i++){float a0=6.2831853f*i/N,a1=6.2831853f*(i+1)/N;tube({cx+rx*std::cos(a0),eyeY+0.002f+ry*std::sin(a0),zE},{cx+rx*std::cos(a1),eyeY+0.002f+ry*std::sin(a1),zE},0.0024f,fc,jHead);}
+          tube({cx+sd*rx,eyeY+0.012f,zE},{cx+sd*(rx+0.012f),eyeY+0.012f,zE-0.02f},0.0022f,fc,jHead);
+          float hx=0;float topZ=zE-0.115f;for(const SkinVertex& sv:body.v){if(nameOf(dom(sv))!="head")continue;if(std::fabs(sv.p[1]-eyeY)<0.02f&&std::fabs(sv.p[2]-topZ)<0.02f)hx=std::max(hx,std::fabs(sv.p[0]-cxm));}if(hx<ex)hx=ex*1.7f;
+          tube({cx+sd*(rx+0.012f),eyeY+0.012f,zE-0.02f},{cxm+sd*(hx+0.004f),eyeY+0.008f,zE-0.115f},0.0021f,fc,jHead);tube({cxm+sd*(hx+0.004f),eyeY+0.008f,zE-0.115f},{cxm+sd*(hx+0.004f),eyeY-0.02f,zE-0.15f},0.0021f,fc,jHead);}
+        tube({cxm-rx*0.12f,eyeY+0.008f,zE},{cxm+rx*0.12f,eyeY+0.008f,zE},0.0026f,fc,jHead);   // bridge
+        tube({cxm-ex-rx,eyeY+0.012f,zE},{cxm-ex-rx-0.0f,eyeY+0.012f,zE},0.0001f,fc,jHead);}}
+    if(cd.layers&8){float minY=1e9f,maxY=-1e9f,mxX=0,zf=-1e9f,zb=1e9f;for(const SkinVertex& sv:body.v){if(nameOf(dom(sv))!="neck")continue;minY=std::min(minY,sv.p[1]);maxY=std::max(maxY,sv.p[1]);mxX=std::max(mxX,std::fabs(sv.p[0]));zf=std::max(zf,sv.p[2]);zb=std::min(zb,sv.p[2]);}
+      if(maxY>minY&&mxX>0.02f){float cz=(zf+zb)*0.5f,Rx=mxX+0.020f,Rz=(zf-zb)*0.5f+0.020f;const int NS=28,NW=3;uint32_t base=(uint32_t)hat.v.size();
+        for(int w=0;w<NW;w++){float y=minY+(maxY-minY)*(0.12f+0.30f*w);float th=0.016f;for(int i=0;i<=NS;i++){float a=6.2831853f*i/NS;float wob=1.f+0.06f*std::sin(a*5.f+w);for(int q=0;q<2;q++){(void)q;}
+            for(int k=0;k<8;k++){float b=6.2831853f*k/8;float rr=th*(0.55f+0.45f*std::cos(b));float cxr=Rx*wob+th*std::cos(b)*1.0f,czr=Rz*wob+th*std::cos(b);float x=cxr*std::sin(a),z=cz+czr*std::cos(a),yy=y+th*1.1f*std::sin(b);(void)rr;vtx(x,yy,z,std::sin(a)*std::cos(b),std::sin(b),std::cos(a)*std::cos(b),255,jHead);}}}
+        for(int w=0;w<NW;w++)for(int i=0;i<NS;i++)for(int k=0;k<8;k++){uint32_t o=base+(uint32_t)((w*(NS+1)+i)*8);uint32_t a0=o+k,a1=o+(k+1)%8,c0=o+8+k,c1=o+8+(k+1)%8;hat.idx.insert(hat.idx.end(),{a0,c0,a1,a1,c0,c1,a0,a1,c0,a1,c1,c0});}}}
+  }
   // hair: tapered cap with a real hairline, side/back coverage, clumped strand ripples
   if(cd.hair>0){
     patchF([&](const SkinVertex& s,const std::string& n){bool hd2=n=="head"||n=="jaw"||(cd.hair==2&&n=="neck01");if(!hd2)return -1.f;

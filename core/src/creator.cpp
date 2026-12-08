@@ -20,7 +20,7 @@ static const char* PART_N[7]={"Skin","Hair","Top","Pant","Shoe","Coat","Hat"};
 struct Slider{const char* name;float CharDef::*p;float lo,hi;};
 static const Slider SL[5]={{"Height",&CharDef::height,1.5f,2.1f},{"Build",&CharDef::build,0,1},{"Muscle",&CharDef::muscle,0,1},{"Head size",&CharDef::head,0,1},{"Shoulders",&CharDef::shoulder,0,1}};
 static const float SLY0=126,SLH=25;
-static const int NPG=18;
+static const int NPG=19;
 struct PS{const char* n;int slot;};   // slot -1 = height, -2 = unused, else CharDef::hv index
 static const PS SLT[NPG][5]={{{"Height",-1},{"Gender",0},{"Age",1},{"Muscle",2},{"Weight",3}},
  {{"African",5},{"Asian",6},{"European",7},{"Chest",29},{"V-shape",30}},
@@ -39,10 +39,11 @@ static const PS SLT[NPG][5]={{{"Height",-1},{"Gender",0},{"Age",1},{"Muscle",2},
  {{"Cheekbones",135},{"Cheek hollows",136},{"Inner cheeks",137},{"Ear size",138},{"Ear flare",139}},
  {{"Ear lobes",140},{"Neck thickness",141},{"Neck length",142},{"Double chin",143},{"Head width",144}},
  {{"Freckles",200},{"Wrinkles",201},{"Stubble",202},{"Skin oil",203},{"",-2}},
- {{"Acne",204},{"Moles",205},{"Pores",206},{"Jacket (on/off)",210},{"Cap (on/off)",211}}};
-static const char* PG_N[NPG]={"Body","Ethnicity","Face","Nose & eyes","Mouth","Details","More","Match: Brow & Head","Match: Head & Eyes","Match: Eyes","Match: Nose","Match: Nose & Mouth","Match: Mouth","Match: Chin","Match: Cheeks & Ears","Match: Ears & Neck","Skin paint","Skin detail & layers"};
-static float slotGet(const CharDef& d,int s){if(s==210||s==211)return (d.layers>>(s-210))&1?1.f:0.f;if(s>=200)return d.skinP[s-200];if(s>=100)return d.xs[s-100];return s==-1?(d.height-1.5f)/0.6f:d.hv[s];}
-static void slotSet(CharDef& d,int s,float t){if(s==210||s==211){int b=1<<(s-210);d.layers=t>0.5f?(d.layers|b):(d.layers&~b);return;}if(s>=200){d.skinP[s-200]=t;return;}if(s>=100){d.xs[s-100]=t;return;}if(s==-1)d.height=1.5f+0.6f*t;else d.hv[s]=t;}
+ {{"Acne",204},{"Moles",205},{"Pores",206},{"Jacket (on/off)",210},{"Cap (on/off)",211}},
+ {{"Glasses (on/off)",212},{"Scarf (on/off)",213},{"",-2},{"",-2},{"",-2}}};
+static const char* PG_N[NPG]={"Body","Ethnicity","Face","Nose & eyes","Mouth","Details","More","Match: Brow & Head","Match: Head & Eyes","Match: Eyes","Match: Nose","Match: Nose & Mouth","Match: Mouth","Match: Chin","Match: Cheeks & Ears","Match: Ears & Neck","Skin paint","Skin detail & layers","Accessories"};
+static float slotGet(const CharDef& d,int s){if(s>=210&&s<=213)return (d.layers>>(s-210))&1?1.f:0.f;if(s>=200)return d.skinP[s-200];if(s>=100)return d.xs[s-100];return s==-1?(d.height-1.5f)/0.6f:d.hv[s];}
+static void slotSet(CharDef& d,int s,float t){if(s>=210&&s<=213){int b=1<<(s-210);d.layers=t>0.5f?(d.layers|b):(d.layers&~b);return;}if(s>=200){d.skinP[s-200]=t;return;}if(s>=100){d.xs[s-100]=t;return;}if(s==-1)d.height=1.5f+0.6f*t;else d.hv[s]=t;}
 
 static void hsv2rgb(float h,float s,float v,float& r,float& g,float& b){h=h-std::floor(h);float c=v*s,x=c*(1.f-std::fabs(std::fmod(h*6.f,2.f)-1.f)),m=v-c;int k=(int)(h*6.f)%6;float R=0,G=0,B=0;switch(k){case 0:R=c;G=x;break;case 1:R=x;G=c;break;case 2:G=c;B=x;break;case 3:G=x;B=c;break;case 4:R=x;B=c;break;default:R=c;B=x;}r=R+m;g=G+m;b=B+m;}
 static unsigned hsvPack(float h,float s,float v){float r,g,b;hsv2rgb(h,s,v,r,g,b);unsigned R=(unsigned)(std::min(1.f,r)*255.f+.5f),G=(unsigned)(std::min(1.f,g)*255.f+.5f),B=(unsigned)(std::min(1.f,b)*255.f+.5f);unsigned u=(R<<16)|(G<<8)|B;return u?u:0x010101u;}
