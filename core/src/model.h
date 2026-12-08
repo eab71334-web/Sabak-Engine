@@ -48,7 +48,7 @@ struct Model {
   void makeMotionLibrary();   // default blend tree "Move" (idle/walk/run) + additive hit/flinch layers, built from whatever the rig has
   int addClip(const std::string& name,const std::string& base);
   // animation authoring from code (animscript.cpp)
-  struct PoseFrame{float k[17][3];};   // COCO-17 keypoints in pixels + confidence
+  struct PoseFrame{float k[17][3];float p3[17][4];bool has3=false;};   // COCO-17 keypoints in pixels + confidence
   int clipFromPose2D(const std::string& name,const std::vector<PoseFrame>& fr,const std::vector<float>& pxPerM,float fps,float imgW,std::vector<float>* yawDeg=nullptr);   // video pose -> engine clip (videoscene.cpp)
   int clipFromScript(const std::string& src,std::string* err=nullptr); std::string clipToScript(int ci) const;
   int clipProcedural(const std::string& kind,const std::string& name,float dur=1.5f);   // wave nod shake breathe bow shrug point
@@ -69,6 +69,7 @@ struct ModelInst {
   int treeI=-1; float treePh=0,snapK=1; std::vector<TRS> snap,lastPose; std::vector<AddLayer> layers; bool rootMotion=false; Vec3 rmAcc; std::shared_ptr<RagState> rag;
   std::vector<int> twIdx; std::vector<float> twF; bool twInit=false; float dbgWristTwist=0; std::shared_ptr<struct SoftState> soft; bool softUpdate(float dt,float fitScale); std::shared_ptr<FaceState> face; void setEmotion(const std::string& name,float k=1.f); bool faceUpdate(float dt); void lipSync(std::shared_ptr<std::vector<float>> pcm,int rate);
   int lipSyncCues(const std::string& rhubarbJson,bool fromFile=false); /* Rhubarb mouthCues JSON (A-H,X); returns cue count */
+  void faceDrive(const std::vector<std::pair<std::string,float>>* w);   // per-frame ARKit weights from video (nullptr = off)
   void lipSyncStop(); bool lipSyncing() const; bool hasFaceRig() const;
   void playTree(const std::string& name); void playAny(const std::string& name);                       // playAny: blend tree if one has that name, else a clip
   void addLayer(const std::string& clip,float weight=1.f,const std::string& maskRole="",float fadeIn=0.10f,float fadeOut=0.25f,bool loop=false);

@@ -29,6 +29,7 @@ static Q qc(const Q& a){return {-a[0],-a[1],-a[2],a[3]};}
 static Q qn(Q a){float l=std::sqrt(a[0]*a[0]+a[1]*a[1]+a[2]*a[2]+a[3]*a[3]);if(l<1e-8f)return {0,0,0,1};for(float& x:a)x/=l;return a;}
 struct V3{float x=0,y=0,z=0;};
 static V3 vn(V3 v){float l=std::sqrt(v.x*v.x+v.y*v.y+v.z*v.z);if(l<1e-8f)return {0,1,0};return {v.x/l,v.y/l,v.z/l};}
+static float vl(V3 v){return std::sqrt(v.x*v.x+v.y*v.y+v.z*v.z);}
 static Q arc(V3 u,V3 v){u=vn(u);v=vn(v);float d=u.x*v.x+u.y*v.y+u.z*v.z;if(d<-0.99999f){V3 ax=std::fabs(u.x)<0.9f?V3{1,0,0}:V3{0,1,0};V3 c{u.y*ax.z-u.z*ax.y,u.z*ax.x-u.x*ax.z,u.x*ax.y-u.y*ax.x};c=vn(c);return {c.x,c.y,c.z,0};}
   return qn({u.y*v.z-u.z*v.y,u.z*v.x-u.x*v.z,u.x*v.y-u.y*v.x,1+d});}
 static V3 qrot(const Q& q,V3 v){Q p{v.x,v.y,v.z,0};Q r=qm(qm(q,p),qc(q));return {r[0],r[1],r[2]};}
@@ -54,28 +55,35 @@ int Model::clipFromPose2D(const std::string& name,const std::vector<PoseFrame>& 
   float shW=0;{int l=R("uparmL"),r=R("uparmR");if(l>=0&&r>=0)shW=std::sqrt(std::pow(rp[l].x-rp[r].x,2)+std::pow(rp[l].z-rp[r].z,2));if(shW<0.05f)shW=0.36f/std::max(1e-3f,fit);}
   int nf=(int)fr.size();Anim out;out.name=name;out.dur=std::max(0.1f,(nf-1)/fps);std::vector<AnimChannel> cr(nn),ct(nn);for(size_t i=0;i<nn;i++){cr[i].node=ct[i].node=(int)i;cr[i].path=1;ct[i].path=0;}
   std::vector<Q> prevQ(nn,Q{0,0,0,1});bool hasPrev=false;std::vector<V3> lastDir(bones.size(),V3{0,-1,0});float yawPrev=0,sgnPrev=1;
-  std::vector<std::array<float,3>> kp(17);std::vector<std::array<float,3>> kpS(17);bool kpInit=false;
+  std::vector<std::array<float,4>> p3S(17);bool p3Init=false;std::vector<std::array<float,3>> kp(17);std::vector<std::array<float,3>> kpS(17);bool kpInit=false;
   if(yawOut)yawOut->assign(nf,0.f);
   for(int f=0;f<nf;f++){
     for(int j=0;j<17;j++){kp[j]={fr[f].k[j][0],fr[f].k[j][1],fr[f].k[j][2]};}
     if(!kpInit){kpS=kp;kpInit=true;}else for(int j=0;j<17;j++){if(kp[j][2]<0.2f)continue;float a=kpS[j][2]<0.2f?1.f:0.62f;kpS[j][0]+=(kp[j][0]-kpS[j][0])*a;kpS[j][1]+=(kp[j][1]-kpS[j][1])*a;kpS[j][2]=kp[j][2];}
+    bool h3=fr[f].has3;
+    if(h3){if(!p3Init){for(int j=0;j<17;j++)for(int c=0;c<4;c++)p3S[j][c]=fr[f].p3[j][c];p3Init=true;}else for(int j=0;j<17;j++){if(fr[f].p3[j][3]<0.3f)continue;for(int c=0;c<3;c++)p3S[j][c]+=(fr[f].p3[j][c]-p3S[j][c])*0.6f;p3S[j][3]=fr[f].p3[j][3];}}
     float s=std::max(20.f,pxPerM[f]),sr=s*fit;   // px per metre / px per raw model unit
     auto X=[&](int j){return kpS[j][0];};auto Yp=[&](int j){return -kpS[j][1];};auto ok=[&](int j){return kpS[j][2]>0.25f;};
     // facing (yaw) from the shoulder line; front/back + left/right ambiguity resolved with the nose position and the previous frame
     float yaw=yawPrev;if(ok(5)&&ok(6)){float ax=(X(5)-X(6))/sr/shW;ax=std::max(-1.f,std::min(1.f,ax));float th=std::acos(ax);   // 0 = facing camera, pi = back to camera
       float sg=sgnPrev;if(ok(0)){float mid=(X(5)+X(6))*0.5f;float d=X(0)-mid;if(std::fabs(d)>0.03f*sr*shW)sg=d>0?1.f:-1.f;}
       yaw=sg*th;sgnPrev=sg;}
+    if(h3&&p3S[5][3]>0.4f&&p3S[6][3]>0.4f){float sx3=p3S[5][0]-p3S[6][0],sz3=p3S[5][2]-p3S[6][2];if(std::fabs(sx3)+std::fabs(sz3)>0.05f)yaw=std::atan2(-sz3,sx3);}
     yawPrev=yaw;if(yawOut)(*yawOut)[f]=yaw*57.29578f;
     // joint directions in camera space (x right, y up, z toward camera), then into the character frame
     V3 fwd{std::sin(yaw),0,std::cos(yaw)};
-    auto limb=[&](int a,int b,float L,int prior,V3& prev)->V3{if(!ok(a)||!ok(b))return prev;float Lm=L*fit;V3 v{(X(b)-X(a))/s,(Yp(b)-Yp(a))/s,0};float l=std::sqrt(v.x*v.x+v.y*v.y);float dz=std::sqrt(std::max(0.f,Lm*Lm-l*l));
+    auto limb=[&](int a,int b,float L,int prior,V3& prev)->V3{
+      if(h3&&p3S[a][3]>0.35f&&p3S[b][3]>0.35f){V3 d{p3S[b][0]-p3S[a][0],p3S[b][1]-p3S[a][1],p3S[b][2]-p3S[a][2]};if(vl(d)>1e-4f){d=vn(d);V3 loc=qrot(qy(-yaw),d);loc={prev.x*0.3f+loc.x*0.7f,prev.y*0.3f+loc.y*0.7f,prev.z*0.3f+loc.z*0.7f};loc=vn(loc);prev=loc;return loc;}}
+      if(!ok(a)||!ok(b))return prev;float Lm=L*fit;V3 v{(X(b)-X(a))/s,(Yp(b)-Yp(a))/s,0};float l=std::sqrt(v.x*v.x+v.y*v.y);float dz=std::sqrt(std::max(0.f,Lm*Lm-l*l));
       V3 p1{v.x,v.y,dz},p2{v.x,v.y,-dz};float d1=(p1.x*fwd.x+p1.z*fwd.z)*prior,d2=(p2.x*fwd.x+p2.z*fwd.z)*prior;V3 d=d1>=d2?p1:p2;d=vn(d);
       V3 loc=qrot(qy(-yaw),d);   // character-local direction
       loc={prev.x*0.35f+loc.x*0.65f,prev.y*0.35f+loc.y*0.65f,prev.z*0.35f+loc.z*0.65f};loc=vn(loc);prev=loc;return loc;};
     std::vector<Q> dq(nn);std::vector<char> done(nn,0);std::vector<V3> dirOf(nn);std::vector<char> has(nn,0);
     for(size_t bi=0;bi<bones.size();bi++){const Bn& b=bones[bi];dirOf[b.node]=limb(b.a,b.b,b.len,b.prior,lastDir[bi]);has[b.node]=1;}
     // torso: hips -> neck direction
-    V3 tdir{0,1,0};if(ok(11)&&ok(12)&&ok(5)&&ok(6)){float hx=(X(11)+X(12))*0.5f,hy=(Yp(11)+Yp(12))*0.5f,sx=(X(5)+X(6))*0.5f,sy=(Yp(5)+Yp(6))*0.5f;V3 v{(sx-hx)/s,(sy-hy)/s,0};float l=std::sqrt(v.x*v.x+v.y*v.y);float Lm=torsoLen*fit;float dz=std::sqrt(std::max(0.f,Lm*Lm-l*l));V3 d{v.x,v.y,dz*(v.y>0?0.6f:0.6f)};d=vn(d);d.z=std::fabs(d.z);d=vn(d);d=qrot(qy(-yaw),{d.x,d.y,(fwd.z>=0?1.f:1.f)*d.z*0.0f+d.z});tdir=vn(d);}
+    V3 tdir{0,1,0};bool t3=false;
+    if(h3&&p3S[11][3]>0.35f&&p3S[12][3]>0.35f&&p3S[5][3]>0.35f&&p3S[6][3]>0.35f){V3 d{(p3S[5][0]+p3S[6][0]-p3S[11][0]-p3S[12][0])*0.5f,(p3S[5][1]+p3S[6][1]-p3S[11][1]-p3S[12][1])*0.5f,(p3S[5][2]+p3S[6][2]-p3S[11][2]-p3S[12][2])*0.5f};if(vl(d)>1e-4f){tdir=vn(qrot(qy(-yaw),vn(d)));t3=true;}}
+    if(!t3&&ok(11)&&ok(12)&&ok(5)&&ok(6)){float hx=(X(11)+X(12))*0.5f,hy=(Yp(11)+Yp(12))*0.5f,sx=(X(5)+X(6))*0.5f,sy=(Yp(5)+Yp(6))*0.5f;V3 v{(sx-hx)/s,(sy-hy)/s,0};float l=std::sqrt(v.x*v.x+v.y*v.y);float Lm=torsoLen*fit;float dz=std::sqrt(std::max(0.f,Lm*Lm-l*l));V3 d{v.x,v.y,dz*(v.y>0?0.6f:0.6f)};d=vn(d);d.z=std::fabs(d.z);d=vn(d);d=qrot(qy(-yaw),{d.x,d.y,(fwd.z>=0?1.f:1.f)*d.z*0.0f+d.z});tdir=vn(d);}
     dirOf[hips]=tdir;has[hips]=1;
     // bone with its child direction -> desired world(local-frame) rotation; others inherit the rest relation to their parent
     std::vector<TRS> o=rest;std::function<void(int)> solve=[&](int i){if(done[i])return;int pa=parent[i];Q pq{0,0,0,1};if(pa>=0){solve(pa);pq=dq[pa];}
@@ -102,17 +110,19 @@ bool App::importVideoScene(const std::string& jsonPath){
   std::ifstream f(jsonPath);if(!f){toast("Scene file not found");return false;}std::stringstream ss;ss<<f.rdbuf();std::string txt=ss.str();const char* p=txt.c_str();JV root;if(!jparse(p,root)||root.t!='o'){toast("Bad scene file");return false;}
   float fps=(float)root.num("fps",30),W=(float)root.num("width",1280),H=(float)root.num("height",720);const JV* tr=root.get("tracks");if(!tr||tr->t!='a'||fps<1||W<16||H<16){toast("Scene has no tracks");return false;}
   float fov=1.0f;float fpx=(H*0.5f)/std::tan(fov*0.5f);float camH=vsCamH_;
-  scene_=Scene();scene_.buildTemplate(2);vsCam_=true;vsFov_=fov;vsT_=0;float maxDur=0;int people=0,objs=0;
+  scene_=Scene();scene_.buildTemplate(2);vsCam_=true;vsFov_=fov;vsT_=0;float maxDur=0;int people=0,objs=0,faceHeroes=0;
   auto zOf=[&](float yFoot,float hpx)->float{float dy=yFoot-H*0.5f;if(dy>H*0.02f)return std::min(60.f,std::max(1.2f,fpx*camH/dy));return std::min(60.f,std::max(1.2f,fpx*1.7f/std::max(10.f,hpx)));};
-  for(const JV& t:tr->a){std::string cls=t.str("cls");int id=(int)t.num("id");int f0=(int)t.num("f0");const JV* bx=t.get("boxes");const JV* kps=t.get("kps");if(!bx||bx->a.size()<2)continue;int n=(int)bx->a.size();
+  for(const JV& t:tr->a){std::string cls=t.str("cls");int id=(int)t.num("id");int f0=(int)t.num("f0");const JV* bx=t.get("boxes");const JV* kps=t.get("kps");const JV* k3=t.get("kp3");if(!bx||bx->a.size()<2)continue;int n=(int)bx->a.size();
     std::vector<float> Z(n),cx(n),xw(n);float zs=0;
     for(int k=0;k<n;k++){const JV& b=bx->a[k];float x1=(float)b.a[0].n,y1=(float)b.a[1].n,x2=(float)b.a[2].n,y2=(float)b.a[3].n;float z=zOf(y2,y2-y1);zs=k?zs+(z-zs)*0.2f:z;Z[k]=zs;cx[k]=(x1+x2)*0.5f;xw[k]=(cx[k]-W*0.5f)/fpx*zs;}
     int T=std::max((int)root.num("frames",0),f0+n);float dur=T/fps;maxDur=std::max(maxDur,dur);auto ix=[&](int k){return std::max(0,std::min(n-1,k-f0));};auto inR=[&](int k){return k>=f0&&k<f0+n;};
-    if(cls=="person"&&kps&&(int)kps->a.size()==n){std::string an="gen:student:"+std::to_string(id%6);Model* m=modelFor(an);if(!m)continue;
-      std::vector<Model::PoseFrame> fr(T);std::vector<float> sc(T);for(int k=0;k<T;k++){int q=ix(k);for(int j=0;j<17;j++)for(int c=0;c<3;c++)fr[k].k[j][c]=(float)kps->a[q].a[j].a[c].n;sc[k]=fpx/Z[q];}
+    if(cls=="person"&&kps&&(int)kps->a.size()==n){std::string an="gen:student:"+std::to_string(id%6);{const JV* fc0=t.get("face");if(fc0&&faceHeroes<1&&(int)fc0->a.size()==n){an="gen:hero";faceHeroes++;}}Model* m=modelFor(an);if(!m)continue;
+      std::vector<Model::PoseFrame> fr(T);std::vector<float> sc(T);for(int k=0;k<T;k++){int q=ix(k);for(int j=0;j<17;j++)for(int c=0;c<3;c++)fr[k].k[j][c]=(float)kps->a[q].a[j].a[c].n;if(k3&&(int)k3->a.size()==n)for(int j=0;j<17;j++)for(int c=0;c<4;c++)fr[k].p3[j][c]=(float)k3->a[q].a[j].a[c].n,fr[k].has3=true;sc[k]=fpx/Z[q];}
       std::vector<float> yaw;int ci=m->clipFromPose2D("vid_"+std::to_string(id),fr,sc,fps,W,&yaw);if(ci<0)continue;
       auto& en=scene_.add(P_MODEL,"Person "+std::to_string(id));en.asset=an;en.anim=m->clips[ci].name;en.footIK=false;
-      for(int k=0;k<T;k++){int q=ix(k);PathKey pk;pk.t=k/fps;pk.pos={xw[q],inR(k)?0.f:-500.f,-Z[q]};pk.yaw=yaw[k];en.path.push_back(pk);}en.pathDur=dur;en.pos=en.path[0].pos;en.rot.y=en.path[0].yaw;people++;continue;}
+      for(int k=0;k<T;k++){int q=ix(k);PathKey pk;pk.t=k/fps;pk.pos={xw[q],inR(k)?0.f:-500.f,-Z[q]};pk.yaw=yaw[k];en.path.push_back(pk);}en.pathDur=dur;en.pos=en.path[0].pos;en.rot.y=en.path[0].yaw;
+      if(const JV* fc=t.get("face")){if((int)fc->a.size()==n){en.faceTrack.resize(T);for(int k=0;k<T;k++){for(auto& kvp:fc->a[ix(k)].o)en.faceTrack[k].push_back({kvp.first,(float)kvp.second.n});}}}
+      people++;continue;}
     if(cls=="person")continue;
     // objects: animals -> horse model, vehicles -> car model, everything else -> a box of the same size
     std::string as;bool animal=cls=="horse"||cls=="cow"||cls=="sheep"||cls=="dog"||cls=="cat"||cls=="zebra"||cls=="giraffe"||cls=="elephant"||cls=="bear";bool veh=cls=="car"||cls=="truck"||cls=="bus";

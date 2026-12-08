@@ -14,7 +14,7 @@ struct FaceState{
   std::vector<float> cur,tgtv,out;           // smoothed emotion weights / current emotion target / last written
   std::string emo="neutral";float emoK=0;
   std::shared_ptr<std::vector<float>> pcm;int rate=24000;float ls=-1,env=0,jawS=0,rndS=0,wideS=0,fricS=0,clsS=0;
-  struct Cue{float s,e;char v;};std::vector<Cue> cues;float cs=-1;
+  struct Cue{float s,e;char v;};std::vector<Cue> cues;float cs=-1;std::vector<float> drv;bool drvOn=false;
   float t=0,nextBlink=1.5f,blinkT=-1,blinkLen=0.2f;bool dbl=false;float lid=0;uint32_t rng=12345;
   float rnd(){rng=rng*1664525u+1013904223u;return (rng>>8)/16777216.f;}
 };
@@ -38,6 +38,7 @@ static const std::map<std::string,W>& presets(){static std::map<std::string,W> P
  {"tired",{{"eyeBlinkL",.4f},{"eyeBlinkR",.4f},{"browInnerUp",.15f},{"mouthFrownL",.1f},{"mouthFrownR",.1f}}},
  {"terrified",{{"eyeWideL",1.f},{"eyeWideR",1.f},{"browInnerUp",1.f},{"browOuterUpL",.7f},{"browOuterUpR",.7f},{"mouthStretchL",.8f},{"mouthStretchR",.8f},{"jawOpen",.5f},{"neckTense",1.f},{"noseDilateL",.6f},{"noseDilateR",.6f}}}};return P;}
 bool ModelInst::hasFaceRig() const{return m&&m->morphIndex("eyeBlinkL")>=0;}
+void ModelInst::faceDrive(const std::vector<std::pair<std::string,float>>* w){if(!face)face=std::make_shared<FaceState>();FaceState& F=*face;if(!w){F.drvOn=false;return;}F.drv.assign(NF,0.f);for(auto& p:*w)for(int i=0;i<NF;i++)if(p.first==kFN[i])F.drv[i]=std::min(1.f,p.second*1.15f);F.drvOn=true;}
 void ModelInst::setEmotion(const std::string& name,float k){if(!face)face=std::make_shared<FaceState>();if(face->emo==name&&std::fabs(face->emoK-k)<1e-3f)return;face->emo=name;face->emoK=k;}
 void ModelInst::lipSync(std::shared_ptr<std::vector<float>> pcm,int rate){if(!face){face=std::make_shared<FaceState>();face->rng=(uint32_t)(uintptr_t)this*2654435761u+7;face->nextBlink=1.f+face->rnd()*3.f;}face->pcm=pcm;face->rate=rate>0?rate:24000;face->ls=pcm?0.f:-1.f;}
 int ModelInst::lipSyncCues(const std::string& src,bool fromFile){
@@ -111,6 +112,7 @@ bool ModelInst::faceUpdate(float dt){
   else{F.blinkT+=dt;float c=0.065f,L=F.blinkLen;float x=F.blinkT;
     blink=x<c?x/c:(x<L?1.f-(x-c)/(L-c):0.f);blink=blink*blink*(3-2*blink);
     if(x>=L){if(F.dbl){F.dbl=false;F.blinkT=0;}else{F.blinkT=-1;float base=(F.emo=="anger"||F.emo=="fear"||F.emo=="terrified")?5.5f:F.emo=="tired"?2.0f:3.2f;F.nextBlink=base*(0.6f+F.rnd()*0.9f);}}}
+  if(F.drvOn&&(int)F.drv.size()==NF){for(int i=0;i<NF;i++)F.cur[i]=F.drv[i];blink=0;}
   bool dirty=false;for(int i=0;i<NF;i++){float v=F.cur[i];if(i<2)v=std::max(v,blink*(1.f-F.cur[i+2]*0.9f));v=std::min(1.f,std::max(0.f,v));int k=F.idx[i];if(k<0)continue;if(std::fabs(v-F.out[i])>0.003f){F.out[i]=v;m->morphW[k]=v;dirty=true;}}
   return dirty;
 }
