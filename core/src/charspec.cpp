@@ -5,6 +5,7 @@
 //   muscle: 0..1        ethnicity: african|asian|caucasian|mix a b c
 //   bones: 65 | 100+    (65 = body + twist bones, 100+ = adds toes and a facial rig, subdivided skin)
 //   wrinkles skin_oil freckles stubble acne moles pores: 0..1      hair: 0..n   outfit: 0..2   skin/hair/shirt/pants/shoes: #rrggbb
+#include <fstream>
 #include "model.h"
 #include "renderer.h"
 #include <sstream>
