@@ -155,18 +155,19 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
   float sleeveEnd=cd.outfit==1?std::fabs(hUA.x)*0.9f:armEnd;
   bool longSl=cd.outfit==3;if(longSl)sleeveEnd=armEndLong;
   float waistY=hp[bidx("spine05")].y;
+  if(std::getenv("SABAK_HIPDBG")){std::map<std::string,int> cnt;for(const SkinVertex& sv:body.v)if(sv.p[1]>waistY-0.16f&&sv.p[1]<waistY+0.03f)cnt[nameOf(dom(sv))]++;for(auto& kv:cnt)std::fprintf(stderr,"hip %s %d\n",kv.first.c_str(),kv.second);std::fprintf(stderr,"waistY %.3f\n",waistY);}
   hideOn=true;
   if(cd.outfit!=2){
     float fold=1.f;
     patchF([&](const SkinVertex& s,const std::string& n){bool torso=starts(n,"spine")||starts(n,"clavicle")||n=="root";bool arm=starts(n,"upperarm")||(longSl&&starts(n,"lowerarm"));
-        if(!torso&&!arm&&n!="neck01")return -1.f;float hemY=waistY-0.10f;float w=sstep((s.p[1]-hemY)/0.05f);
+        if(!torso&&!arm&&n!="neck01")return -1.f;float hemY=waistY-0.16f;float w=sstep((s.p[1]-hemY)/0.05f);
         if(n=="neck01"||s.p[1]>hNeck.y-0.012f)w=std::min(w,sstep((hNeck.y+0.03f-s.p[1])/0.03f));
         if(arm||starts(n,"clavicle")){float ax=std::fabs(s.p[0]);w=std::min(w,sstep((sleeveEnd-ax)/0.035f));}
         if(cd.outfit==1&&arm)return -1.f; return w;},
       [&](const SkinVertex& s,float w){float f=0.0016f*std::sin(s.p[1]*95.f+s.p[0]*38.f)+0.0010f*std::sin(s.p[1]*41.f-s.p[0]*57.f+s.p[2]*20.f);
         float loose=0.0045f+0.0035f*sstep((hNeck.y-0.18f-s.p[1])/0.2f)*(s.p[1]<waistY+0.15f?1.f:0.5f);return std::max(0.0030f,(loose+f*fold)*(0.6f+0.4f*w));},shirt);
     patchF([&](const SkinVertex& s,const std::string& n){bool leg=starts(n,"upperleg")||starts(n,"lowerleg");bool pel=n=="root"||starts(n,"spine05");if(!leg&&!pel)return -1.f;
-        float topY=waistY+0.01f;if(s.p[1]>topY)return -1.f;float w=sstep((topY-s.p[1])/0.03f);
+        float topY=waistY+0.05f;if(s.p[1]>topY)return -1.f;float w=sstep((topY-s.p[1])/0.03f);
         float botY=cd.outfit==1?Hh*0.27f:Hh*0.06f;w=std::min(w,sstep((s.p[1]-botY)/0.04f));if(s.p[1]<botY)return -1.f;return std::max(w,0.001f);},
       [&](const SkinVertex& s,float w){float f=0.0013f*std::sin(s.p[1]*80.f+s.p[0]*45.f)+0.0008f*std::sin(s.p[1]*33.f+s.p[2]*60.f);return std::max(0.0028f,(0.0040f+0.0018f*sstep((waistY-s.p[1])/0.4f)+f)*(0.6f+0.4f*w));},pants);
     patchF([&](const SkinVertex& s,const std::string& n){if(!starts(n,"foot")&&!starts(n,"toe"))return -1.f;float lim=Hh*0.07f;if(s.p[1]>=lim)return -1.f;return std::max(0.001f,sstep((lim-s.p[1])/0.03f));},
