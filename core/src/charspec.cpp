@@ -37,10 +37,11 @@ static bool measureBody(const Model& m,BodyMeasure& out){
   {float y0=yMin+H*0.30f,y1=yMin+H*0.62f;float cr=y0;for(float y=y0;y<y1;y+=H*0.004f){bool any=false;for(auto& v:bp->cv)if(std::fabs(v.p[1]-y)<H*0.004f&&std::fabs(v.p[0])<0.012f){any=true;break;}if(any){cr=y;break;}}out.inseam=(cr-yMin)*F*100.f;}
   out.bones=(int)m.nodeName.size();return true;}
 
-struct Spec{std::map<std::string,float> n;std::map<std::string,unsigned> col;std::string name="Spec character";float eth[3]={0,0,1};bool hasEth=false;};
+struct Spec{std::map<std::string,float> n;std::map<std::string,unsigned> col;std::string name="Spec character";std::string face;float eth[3]={0,0,1};bool hasEth=false;};
 static bool parseSpec(const std::string& txt,Spec& sp,std::string* err){std::istringstream in(txt);std::string ln;int no=0;while(std::getline(in,ln)){no++;size_t h=ln.find('#');if(h!=std::string::npos)ln.resize(h);size_t c=ln.find(':');if(c==std::string::npos){if(ln.find_first_not_of(" \t\r")!=std::string::npos){if(err)*err="line "+std::to_string(no)+": expected key: value";return false;}continue;}
     std::string k=ln.substr(0,c),v=ln.substr(c+1);auto trim=[](std::string& s){size_t a=s.find_first_not_of(" \t\r"),b=s.find_last_not_of(" \t\r");s=a==std::string::npos?"":s.substr(a,b-a+1);};trim(k);trim(v);for(char& ch:k)ch=(char)std::tolower(ch);if(v.empty())continue;
     if(k=="name"){sp.name=v;continue;}
+    if(k=="face_file"){sp.face=v;continue;}
     if(k=="sex"||k=="gender"){std::string l=v;for(char& ch:l)ch=(char)std::tolower(ch);sp.n["sex"]=(l=="male"||l=="m")?1.f:(l=="female"||l=="f")?0.f:(float)std::atof(v.c_str());continue;}
     if(k=="ethnicity"){std::istringstream s(v);std::string a;s>>a;for(char& ch:a)ch=(char)std::tolower(ch);if(a=="african")sp.eth[0]=1,sp.eth[1]=0,sp.eth[2]=0;else if(a=="asian")sp.eth[0]=0,sp.eth[1]=1,sp.eth[2]=0;else if(a=="caucasian"||a=="european")sp.eth[0]=0,sp.eth[1]=0,sp.eth[2]=1;else if(a=="mix"){s>>sp.eth[0]>>sp.eth[1]>>sp.eth[2];}sp.hasEth=true;continue;}
     if(!v.empty()&&v[0]=='#'){continue;}
@@ -56,6 +57,7 @@ bool charFromSpec(Renderer& r,const std::string& specText,CharDef& cd,std::strin
   if(sp.hasEth){cd.hv[5]=sp.eth[0];cd.hv[6]=sp.eth[1];cd.hv[7]=sp.eth[2];}
   cd.hiRig=get("bones",65)>=100;
   cd.skinP[1]=get("wrinkles",0);cd.skinP[0]=get("freckles",0);cd.skinP[2]=get("stubble",1);cd.skinP[3]=get("skin_oil",0.5f);cd.skinP[4]=get("acne",0);cd.skinP[5]=get("moles",0);cd.skinP[6]=get("pores",0.5f);
+  if(!sp.face.empty()){std::ifstream ff(sp.face);int sl=0;float vv=0;int nset=0;while(ff>>sl>>vv){vv=std::min(1.f,std::max(0.f,vv));if(sl>=100&&sl<148)cd.xs[sl-100]=vv,nset++;else if(sl>=8&&sl<32)cd.hv[sl]=vv,nset++;}(void)nset;}
   if(has("hair"))cd.hair=(int)get("hair",1);if(has("outfit"))cd.outfit=(int)get("outfit",0);
   if(sp.col.count("skin"))cd.col[0]=sp.col["skin"];if(sp.col.count("hair_color"))cd.col[1]=sp.col["hair_color"];if(sp.col.count("shirt"))cd.col[2]=sp.col["shirt"];if(sp.col.count("pants"))cd.col[3]=sp.col["pants"];if(sp.col.count("shoes"))cd.col[4]=sp.col["shoes"];if(sp.col.count("eyes"))cd.irisCol=sp.col["eyes"];
   // extra mesh targets that control the measurements directly: (name,value) pairs in cd.xt

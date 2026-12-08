@@ -1,0 +1,26 @@
+name: photo2face
+on:
+  workflow_dispatch:
+    inputs:
+      photo: {description: "photo path inside the repo (e.g. faces/me.jpg)", required: true}
+permissions:
+  contents: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libegl1 libgles2 libgl1
+      - run: |
+          pip install mediapipe
+          mkdir -p models_mp
+          curl -sL -o models_mp/face_landmarker.task https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task
+      - run: |
+          name=$(basename "${{ inputs.photo }}"); name="${name%.*}"
+          python tools/photo2face/photo2face.py "${{ inputs.photo }}" "faces/$name.sabakface"
+      - run: |
+          git config user.name "photo2face"; git config user.email "bot@users.noreply.github.com"
+          git add faces; git commit -m "photo2face: result" || exit 0
+          git pull --rebase; git push
