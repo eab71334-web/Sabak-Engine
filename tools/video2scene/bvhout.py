@@ -100,3 +100,20 @@ def write_bvh(path, kp3, fps, smooth=0.55):
             vals = [0.0, roots[i] * 1.0, 0.0]
             for (a, b, c) in rots[i]: vals += [math.degrees(a), math.degrees(b), math.degrees(c)]
             f.write(" ".join(f"{v:.4f}" for v in vals) + "\n")
+
+
+def clean_kp3(kp3):
+    """drop implausible 3D poses (person tiny/dark/occluded -> upside-down or low-confidence poses); hold the nearest good frame instead."""
+    P = np.array(kp3, float); n = len(P); good = np.zeros(n, bool)
+    for f in range(n):
+        p = P[f]; hipM = (p[11, :3] + p[12, :3]) / 2; shM = (p[5, :3] + p[6, :3]) / 2
+        up = shM - hipM; L = np.linalg.norm(up)
+        vis = (p[11, 3] + p[12, 3] + p[5, 3] + p[6, 3]) / 4
+        legv = (p[15, 3] + p[16, 3] + p[13, 3] + p[14, 3]) / 4
+        good[f] = L > 0.2 and up[1] / max(L, 1e-6) > 0.55 and vis > 0.5 and legv > 0.25
+    if not good.any(): return kp3, 0, 0
+    idx = np.where(good)[0]
+    for f in range(n):
+        if not good[f]:
+            j = idx[np.argmin(np.abs(idx - f))]; P[f] = P[j]
+    return P.tolist(), int((~good).sum()), int(idx[0])

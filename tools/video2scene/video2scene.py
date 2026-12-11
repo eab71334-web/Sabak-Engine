@@ -119,7 +119,8 @@ for tid, fr in people.items():
             k3.append(last3); fc.append(e[1] or {})
         first = next((v for v in k3 if v is not None), None)
         if first is not None:
-            t["kp3"] = [v if v is not None else first for v in k3]
+            from bvhout import clean_kp3
+            t["kp3"], nbad, t["good0"] = clean_kp3([v if v is not None else first for v in k3]); print("track", tid, "bad 3D frames replaced:", nbad, "of", len(k3))
             if any(fc): t["face"] = fc
     tracks.append(t)
 for tid, fr in objs.items():
@@ -132,7 +133,7 @@ try:
     base = a.out.replace(".sabakscene.json", "")
     for t in tracks:
         if t.get("kp3"):
-            bp = f"{base}_p{t['id']}.bvh"; write_bvh(bp, t["kp3"], fps); print("bvh ->", bp)
+            bp = f"{base}_p{t['id']}.bvh"; write_bvh(bp, t["kp3"][t.get("good0", 0):], fps); print("bvh ->", bp)
 except Exception as e:
     print("bvh export failed:", e)
 json.dump({"version": 1, "fps": fps, "width": W, "height": H, "frames": n, "tracks": tracks}, open(a.out, "w"))
