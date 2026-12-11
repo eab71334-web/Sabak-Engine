@@ -33,6 +33,7 @@ struct Model {
   std::string name; std::vector<ModelPrim> prims; std::vector<ModelMat> mats;
   std::vector<int> parent; std::vector<std::string> nodeName; std::vector<TRS> rest; std::vector<int> joints; std::vector<Mat4> ibm; std::vector<Anim> anims;
   std::vector<std::string> morphNames; mutable int flState=0,flHead=-1; mutable float flm[10]={0}; mutable Mat4 flInvRest; bool faceLandmarks() const; int lodMeshOf(Renderer& r,const ModelPrim& p,int lod) const; mutable std::vector<float> morphW; void applyMorphs(Renderer& r) const; int morphIndex(const std::string& n) const;
+  int jacketPrim=-1;   // prim index of the jacket layer (real cloth sim), -1 = none
   float fit=1, foot=0, height=1.8f, radius=1.2f;       // fit scales the raw model to `height` metres, foot is the raw min Y
   int animIndex(const std::string& n) const { for(size_t i=0;i<anims.size();i++) if(anims[i].name==n) return (int)i; return -1; }
   void sample(int anim,float t,std::vector<TRS>& out) const;
@@ -78,6 +79,7 @@ struct ModelInst {
   void updateCore(float dt,float speed); void postBase(std::vector<TRS>& p);
   void update(float dt,float speed=1.f);
   std::shared_ptr<struct HairPhys> hairP; float hSway[3]={0,0,0}; float hCol[6][4]={{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0}}; float hClock=0; void hairStep(const Mat4& w,float dt,Vec3 wind={0,0,0});
+  std::shared_ptr<struct JacketSim> jk; bool jacketStep(Renderer& r,const Mat4& w,float dt);   // real PBD cloth for the jacket layer
   std::shared_ptr<struct ClothPhys> clothP; float cS[3][3]={{0,0,0},{0,0,0},{0,0,0}}; float cT=0; void clothStep(const Mat4& w,float dt,Vec3 wind={0,0,0});   // secondary motion for shirts and trousers (GPU displacement driven by hip/knee motion)
   // ---- Motion Matching: mmBuild(prefix) indexes the clips, then call mmUpdate every frame with the desired velocity (character space, m/s) and apply mmTake() to the entity
   std::shared_ptr<struct MMState> mm; bool mmBuild(const std::string& clipPrefix="",float stepSec=0.067f); void mmUpdate(float dt,float desiredX,float desiredZ,float speedScale=1.f); Vec3 mmTake(float& yawDelta); void mmPose(std::vector<TRS>& p); bool mmOn() const;

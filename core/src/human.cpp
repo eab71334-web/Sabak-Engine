@@ -181,7 +181,7 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
         if(arm||starts(n,"clavicle")){float ax=std::fabs(s.p[0]);w=std::min(w,sstep((armEndLong+0.01f-ax)/0.03f));}
         return w;},
       [&](const SkinVertex& s,float w){float f=0.0022f*std::sin(s.p[1]*70.f+s.p[0]*30.f)+0.0014f*std::sin(s.p[1]*33.f-s.p[0]*47.f+s.p[2]*18.f);
-        float collar=sstep((s.p[1]-(hNeck.y-0.045f))/0.03f)*0.012f;float loose=0.0105f+0.004f*sstep((hNeck.y-0.2f-s.p[1])/0.25f);return std::max(0.008f,(loose+f+collar)*(0.6f+0.4f*w));},jacket);}
+        float collar=sstep((s.p[1]-(hNeck.y-0.045f))/0.03f)*0.012f;float loose=0.019f+0.006f*sstep((hNeck.y-0.2f-s.p[1])/0.25f);return std::max(0.014f,(loose+f+collar)*(0.6f+0.4f*w));},jacket);}
   if(cd.layers&2){
     float topY=-1e9f,mxX=0,zf=-1e9f,zb=1e9f;for(const SkinVertex& s:body.v){if(nameOf(dom(s))!="head")continue;topY=std::max(topY,s.p[1]);if(s.p[1]>eyeY-0.02f&&s.p[1]<eyeY+0.06f){mxX=std::max(mxX,std::fabs(s.p[0]));zf=std::max(zf,s.p[2]);zb=std::min(zb,s.p[2]);}}
     if(topY>-1e8f&&mxX>0.03f){float cz=(zf+zb)*0.5f,Rx=mxX+0.014f,Rz=(zf-zb)*0.5f+0.014f,y0=eyeY+0.050f,y1=topY+0.016f;const int NR=9,NS=28;
@@ -536,7 +536,7 @@ bool buildHuman(Renderer& r,const CharDef& cd,Model& out){
   for(int i=0;i<10;i++){Mb& m=*parts[i].m;if(m.idx.empty())continue;if((i>0&&i<6)||i==8)normals(m);ModelMat mm;mm.tex=wt;mm.kind=(i==0?1:(i<=3||i>=8)?2:i<=5?3:i==7?4:4);if(i==1||i==2||i==8){mm.c2[0]=i==8?1.f:(float)i;mm.c2[1]=i==1?waistY-0.10f:i==8?waistY-0.17f:waistY-0.04f;mm.c2[2]=(i==1||i==8)?std::fabs(hUA.x):Hh*0.06f;mm.c2[3]=i==1?0.9f:i==8?0.7f:0.8f;}unsigned c=parts[i].col;mm.col[0]=((c>>16)&255)/255.f;mm.col[1]=((c>>8)&255)/255.f;mm.col[2]=(c&255)/255.f;mm.col[3]=1;if(i==0){   // optional real skin scan: skin/skin_diffuse.png|jpg (MakeHuman UV layout) in the asset or project folder replaces the flat colour
       for(const std::string& dir:{g_skinTexDir,g_assetDir+"/skin"}){if(mm.tex!=wt)break;if(dir.empty())continue;for(const char* fn:{"skin_diffuse.png","skin_diffuse.jpg","skin_diffuse.jpeg"}){std::string p=dir+"/"+fn;std::ifstream t(p,std::ios::binary);if(std::getenv("SABAK_SKDBG"))std::fprintf(stderr,"try %s %d\n",p.c_str(),(int)(bool)t);if(!t)continue;int w=0,h=0,c=0;unsigned char* px=stbi_load(p.c_str(),&w,&h,&c,4);if(px){if(std::getenv("SABAK_SKDBG"))std::fprintf(stderr,"skin tex %s %dx%d\n",p.c_str(),w,h);mm.tex=r.createTexture(px,w,h);stbi_image_free(px);mm.col[0]=mm.col[1]=mm.col[2]=1.f;break;}}}}
     int mi=(int)out.mats.size();out.mats.push_back(mm);
-    ModelPrim mp;mp.mesh=r.uploadSkin(m.v,m.idx);mp.mat=mi;mp.cv=m.v;mp.ci=m.idx;out.prims.push_back(std::move(mp));}
+    if(i==8)out.jacketPrim=(int)out.prims.size();ModelPrim mp;mp.mesh=r.uploadSkin(m.v,m.idx);mp.mat=mi;mp.cv=m.v;mp.ci=m.idx;out.prims.push_back(std::move(mp));}
   // expression morphs (on the body prim = prim 0)
   struct Mix{const char* name;std::vector<std::pair<const char*,float>> u;};
   std::vector<Mix> mixes={{"Smile",{{"mouth-corner-puller",1.f},{"mouth-elevation",0.25f}}},{"MouthOpen",{{"mouth-open",1.f}}},{"Blink",{{"eye-left-closure",1.f},{"eye-right-closure",1.f}}},
