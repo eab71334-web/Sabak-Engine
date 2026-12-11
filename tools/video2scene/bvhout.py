@@ -33,11 +33,11 @@ def _euler_zyx(R):
 # (video2scene stores the MediaPipe subset in this order: [0,2,5,7,8,11,...] -> position 0 nose,1 Leye,2 Reye,3 Lear,4 Rear ...)
 SK = [  # name, parent, offset
  ("Hips", None, (0, 0, 0)), ("Spine", "Hips", (0, 0, 0)), ("Neck", "Spine", (0, 0.50, 0)), ("Head", "Neck", (0, 0.12, 0)),
- ("LeftArm", "Spine", (0.18, 0.48, 0)), ("LeftForeArm", "LeftArm", (0.28, 0, 0)), ("LeftHand", "LeftForeArm", (0.25, 0, 0)),
- ("RightArm", "Spine", (-0.18, 0.48, 0)), ("RightForeArm", "RightArm", (-0.28, 0, 0)), ("RightHand", "RightForeArm", (-0.25, 0, 0)),
+ ("LeftArm", "Spine", (0.18, 0.48, 0)), ("LeftForeArm", "LeftArm", (0.224, -0.168, 0)), ("LeftHand", "LeftForeArm", (0.2, -0.15, 0)),
+ ("RightArm", "Spine", (-0.18, 0.48, 0)), ("RightForeArm", "RightArm", (-0.224, -0.168, 0)), ("RightHand", "RightForeArm", (-0.2, -0.15, 0)),
  ("LeftUpLeg", "Hips", (0.09, 0, 0)), ("LeftLeg", "LeftUpLeg", (0, -0.42, 0)), ("LeftFoot", "LeftLeg", (0, -0.42, 0)),
  ("RightUpLeg", "Hips", (-0.09, 0, 0)), ("RightLeg", "RightUpLeg", (0, -0.42, 0)), ("RightFoot", "RightLeg", (0, -0.42, 0))]
-END = {"Head": (0, 0.15, 0), "LeftHand": (0.08, 0, 0), "RightHand": (-0.08, 0, 0), "LeftFoot": (0, -0.05, 0.12), "RightFoot": (0, -0.05, 0.12)}
+END = {"Head": (0, 0.15, 0), "LeftHand": (0.064, -0.048, 0), "RightHand": (-0.064, -0.048, 0), "LeftFoot": (0, -0.05, 0.12), "RightFoot": (0, -0.05, 0.12)}
 HIPS_H = 0.92
 
 def write_bvh(path, kp3, fps, smooth=0.55):
@@ -53,18 +53,21 @@ def write_bvh(path, kp3, fps, smooth=0.55):
     for f in range(n):
         p = P[f, :, :3]; g = lambda i: p[i]
         hipM = (g(11) + g(12)) / 2; shM = (g(5) + g(6)) / 2; earM = (g(3) + g(4)) / 2
-        y = _unit(shM - hipM); x0 = _unit(g(11) - g(12)); x = _unit(x0 - np.dot(x0, y) * y); z = np.cross(x, y)
+        y = _unit(shM - hipM)
+        y = _unit(y * 0.15 + np.array([0, 1., 0]) * 0.85)   # monocular depth lean is unreliable: damp torso lean toward upright
+        x0 = _unit(g(11) - g(12)); x = _unit(x0 - np.dot(x0, y) * y); z = np.cross(x, y)
         Rh = np.stack([x, y, z], axis=1)
         W = {"Hips": Rh, "Spine": Rh}
         up = np.array([0, 1., 0]); rx = np.array([1., 0, 0]); dn = np.array([0, -1., 0])
-        dneck = _unit(earM - shM); W["Neck"] = _arc(up, dneck); W["Head"] = W["Neck"]
+        V0 = P[f, :, 3]; ev = min(V0[3], V0[4]); wn = min(1.0, max(0.0, (ev - 0.5) / 0.3)); dneck = _unit(_unit(earM - shM) * wn + up * (1 - wn)); W["Neck"] = _arc(up, dneck); W["Head"] = W["Neck"]
         V = P[f, :, 3]
         def lim(a, bb, default):   # measured direction a->bb, blended to a default (hanging) pose when the joints are hidden (coat, occlusion)
             wv = min(1.0, max(0.0, (min(V[a], V[bb]) - 0.45) / 0.35)); d = _unit(g(bb) - g(a)) * wv + _unit(default) * (1 - wv)
             return d if np.linalg.norm(d) > 1e-6 else default
-        hang = -y * 1.0
-        W["LeftArm"] = _arc(rx, lim(5, 7, hang)); W["LeftForeArm"] = _arc(rx, lim(7, 9, hang)); W["LeftHand"] = W["LeftForeArm"]
-        W["RightArm"] = _arc(-rx, lim(6, 8, hang)); W["RightForeArm"] = _arc(-rx, lim(8, 10, hang)); W["RightHand"] = W["RightForeArm"]
+        rl = np.array([0.8, -0.6, 0.]); rr = np.array([-0.8, -0.6, 0.])   # arm rest axes (A-pose, matches the engine hero)
+        hang = np.array([0, -1., 0]) + (rx if False else 0)
+        W["LeftArm"] = _arc(rl, lim(5, 7, hang)); W["LeftForeArm"] = _arc(rl, lim(7, 9, hang)); W["LeftHand"] = W["LeftForeArm"]
+        W["RightArm"] = _arc(rr, lim(6, 8, hang)); W["RightForeArm"] = _arc(rr, lim(8, 10, hang)); W["RightHand"] = W["RightForeArm"]
         W["LeftUpLeg"] = _arc(dn, lim(11, 13, hang)); W["LeftLeg"] = _arc(dn, lim(13, 15, hang)); W["LeftFoot"] = W["LeftLeg"]
         W["RightUpLeg"] = _arc(dn, lim(12, 14, hang)); W["RightLeg"] = _arc(dn, lim(14, 16, hang)); W["RightFoot"] = W["RightLeg"]
         row = []
