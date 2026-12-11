@@ -127,5 +127,13 @@ for tid, fr in objs.items():
     if len(fr) < a.min_frames: continue
     f0, seq = fill(fr)
     tracks.append({"id": tid, "cls": cls, "f0": f0, "boxes": seq})
+try:
+    from bvhout import write_bvh
+    base = a.out.replace(".sabakscene.json", "")
+    for t in tracks:
+        if t.get("kp3"):
+            bp = f"{base}_p{t['id']}.bvh"; write_bvh(bp, t["kp3"], fps); print("bvh ->", bp)
+except Exception as e:
+    print("bvh export failed:", e)
 json.dump({"version": 1, "fps": fps, "width": W, "height": H, "frames": n, "tracks": tracks}, open(a.out, "w"))
 print(f"{n} frames, {sum(t['cls']=='person' for t in tracks)} people, {sum(t['cls']!='person' for t in tracks)} objects -> {a.out}")
