@@ -58,10 +58,15 @@ def write_bvh(path, kp3, fps, smooth=0.55):
         W = {"Hips": Rh, "Spine": Rh}
         up = np.array([0, 1., 0]); rx = np.array([1., 0, 0]); dn = np.array([0, -1., 0])
         dneck = _unit(earM - shM); W["Neck"] = _arc(up, dneck); W["Head"] = W["Neck"]
-        W["LeftArm"] = _arc(rx, g(7) - g(5)); W["LeftForeArm"] = _arc(rx, g(9) - g(7)); W["LeftHand"] = W["LeftForeArm"]
-        W["RightArm"] = _arc(-rx, g(8) - g(6)); W["RightForeArm"] = _arc(-rx, g(10) - g(8)); W["RightHand"] = W["RightForeArm"]
-        W["LeftUpLeg"] = _arc(dn, g(13) - g(11)); W["LeftLeg"] = _arc(dn, g(15) - g(13)); W["LeftFoot"] = W["LeftLeg"]
-        W["RightUpLeg"] = _arc(dn, g(14) - g(12)); W["RightLeg"] = _arc(dn, g(16) - g(14)); W["RightFoot"] = W["RightLeg"]
+        V = P[f, :, 3]
+        def lim(a, bb, default):   # measured direction a->bb, blended to a default (hanging) pose when the joints are hidden (coat, occlusion)
+            wv = min(1.0, max(0.0, (min(V[a], V[bb]) - 0.45) / 0.35)); d = _unit(g(bb) - g(a)) * wv + _unit(default) * (1 - wv)
+            return d if np.linalg.norm(d) > 1e-6 else default
+        hang = -y * 1.0
+        W["LeftArm"] = _arc(rx, lim(5, 7, hang)); W["LeftForeArm"] = _arc(rx, lim(7, 9, hang)); W["LeftHand"] = W["LeftForeArm"]
+        W["RightArm"] = _arc(-rx, lim(6, 8, hang)); W["RightForeArm"] = _arc(-rx, lim(8, 10, hang)); W["RightHand"] = W["RightForeArm"]
+        W["LeftUpLeg"] = _arc(dn, lim(11, 13, hang)); W["LeftLeg"] = _arc(dn, lim(13, 15, hang)); W["LeftFoot"] = W["LeftLeg"]
+        W["RightUpLeg"] = _arc(dn, lim(12, 14, hang)); W["RightLeg"] = _arc(dn, lim(14, 16, hang)); W["RightFoot"] = W["RightLeg"]
         row = []
         for nm in names:
             R = W[nm] if par[nm] is None else W[par[nm]].T @ W[nm]
