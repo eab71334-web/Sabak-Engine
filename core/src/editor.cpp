@@ -69,13 +69,22 @@ void App::startPlay(){if(play_)return;scene_.buildSolids();snap_=scene_;play_=tr
   for(auto& e:scene_.ents){if(e.script.empty())continue;auto it=scriptRegistry().find(e.script);if(it==scriptRegistry().end())continue;Script* s=it->second();s->self=&e;s->ctx=&sctx_;scripts_[e.id].reset(s);}
   // scripts hold pointers into the entity vector, so start them only after it is final
   for(auto& kv:scripts_){kv.second->self=scene_.get(kv.first);kv.second->onStart();}
+  { // level / mission / LAN files live in the project folder: level.sabakmission, level.sabaknet ("host" | "join auto" | "join <ip>")
+    hasMission_=false;net_.close();if(cur_>=0&&cur_<(int)projects_.size()){std::string d=projects_[cur_].dir;hasMission_=mission_.load(d+"/level.sabakmission");if(hasMission_)mission_.loadProgress(d+"/progress.sabak");
+      Entity* pl=scene_.find("Hero");if(!pl)for(auto& en:scene_.ents)if(en.script=="Behavior"&&!en.blocks.empty()&&en.blocks[0].type==0){pl=&en;break;}
+      Entity* sp=scene_.find("spawn:start");if(pl&&sp){pl->pos=sp->pos;pl->rot.y=sp->rot.y;}
+      std::ifstream nf(d+"/level.sabaknet");std::string m,arg;if(nf>>m){nf>>arg;if(m=="host"){if(net_.host())toast("LAN: hosting");}else if(m=="join"){std::string ip=arg;if(arg=="auto"||arg.empty()){if(!net_.discover(ip,1.5f))ip="";}if(!ip.empty()&&net_.join(ip))toast("LAN: joined "+ip);else toast("LAN: host not found");}
+        if(net_.active()&&pl)net_.own(pl->name);}}}
   pYaw_=0;pPitch_=0.3f;stickId_=lookId_=-1;}
-void App::stopPlay(){if(!play_)return;scripts_.clear();scene_=snap_;play_=false;in_=Input();rebuildRows();}
+void App::stopPlay(){if(!play_)return;if(hasMission_&&cur_>=0&&cur_<(int)projects_.size())mission_.saveProgress(projects_[cur_].dir+"/progress.sabak");net_.close();scripts_.clear();scene_=snap_;play_=false;in_=Input();rebuildRows();}
 
 void App::editorUpdate(float dt){animUpdate(dt);crUpdate(dt);cbT_+=((cbOpen_?1.0f:0.0f)-cbT_)*std::min(1.0f,dt*12);
   if(play_){playT_+=dt;sctx_.time=playT_;float kx=(keyDown_[3]?1:0)-(keyDown_[1]?1:0),ky=(keyDown_[2]?1:0)-(keyDown_[0]?1:0);
     in_.moveX=std::max(-1.f,std::min(1.f,stickX_+kx));in_.moveY=std::max(-1.f,std::min(1.f,stickY_+ky));in_.camYaw=pYaw_;
-    for(auto& kv:scripts_){kv.second->self=scene_.get(kv.first);if(kv.second->self)kv.second->onUpdate(dt);}}
+    for(auto& kv:scripts_){kv.second->self=scene_.get(kv.first);if(kv.second->self)kv.second->onUpdate(dt);}
+    if(net_.active())net_.update(scene_,dt);
+    if(hasMission_){const Entity* pl=nullptr;for(auto&kv:scripts_){const Entity* en=scene_.get(kv.first);if(en&&(en->script=="PlayerController"||(en->script=="Behavior"&&!en->blocks.empty()&&en->blocks[0].type==0))){pl=en;break;}}if(!pl)pl=scene_.find("Hero");
+      if(pl){Entity copy=*pl;mission_.update(scene_,copy,dt);}}}
   // hold-to-repeat on inspector steppers
   if((heldId_>=300&&heldId_<318)||(heldId_>=320&&heldId_<330)){repeatT_+=dt;if(repeatT_>0.45f){repeatT_-=0.07f;editorTap(heldId_);}}else repeatT_=0;}
 
@@ -231,6 +240,7 @@ void App::drawEditor(){float W=W_/ui.s();float H=H_/ui.s();A_=1;oy_=0;
   if(play_){
     R(0,0,W,0,0,BG1,BG1);
     fbtn(118,12,10,92,28,"",2);ic::stop(ui,28,24,16,WHITE);ui.text("Stop",64,17,12,WHITE,F_BOLD,1);
+    if(hasMission_){std::string pr=mission_.progress();float yy=48;size_t st=0;while(st<pr.size()){size_t nl=pr.find('\n',st);if(nl==std::string::npos)nl=pr.size();std::string ln=pr.substr(st,nl-st);if(!ln.empty()){ui.text(ln,14,yy,12,mission_.state==2?Col{1,0.4f,0.4f,1}:mission_.state==1?Col{0.5f,1,0.5f,1}:TXT,F_BOLD);yy+=18;}st=nl+1;}}
     ui.rrect(W-96,10,84,26,4,BG1.with(0.85f),BG1.with(0.85f));ui.ring(W-96,10,84,26,4,1,LINE2);ui.text(std::to_string((int)(fps_+0.5f))+" fps",W-54,16,11,TXT,F_BOLD,1);
     float jx=96,jy=H-92,kx=stickX_*30,ky=stickY_*30;ui.circle(jx,jy,50,WHITE.with(0.06f),WHITE.with(0.06f));ui.ring(jx-50,jy-50,100,100,50,1.2f,WHITE.with(0.28f));ui.circle(jx+kx,jy+ky,22,WHITE.with(0.35f),WHITE.with(0.25f));ui.ring(jx+kx-22,jy+ky-22,44,44,22,1,WHITE.with(0.5f));
     return;}
